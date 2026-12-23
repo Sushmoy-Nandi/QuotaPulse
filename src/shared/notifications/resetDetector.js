@@ -18,6 +18,8 @@ const DEFAULT_JITTER_TOLERANCE_MS = 60_000;
 const DEFAULT_MAX_NOTIFIED_CYCLES = 500;
 const DEFAULT_PENDING_TTL_MS = 15 * 60 * 1000;
 const DEFAULT_WINDOW_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const DEFAULT_SCHEDULED_RESET_BUFFER_MS = 5_000;
+const DEFAULT_ALARM_RETRY_DELAY_MS = 60_000;
 const MIN_BURN_SAMPLE_MS = 10_000;
 const BURN_RELEASE_WEIGHT = 0.3;
 const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
@@ -798,14 +800,278 @@ function markCyclesNotified(state, cycleKeys, nowMs = Date.now(), maxNotifiedCyc
   return nextState;
 }
 
+function buildScheduledOptions(options = {}) {
+  return {
+    nowMs: finiteNumberOrNull(options.nowMs) ?? Date.now(),
+    includeExpiry: options.includeExpiry === true,
+    includeCredits: options.includeCredits === true,
+    maxNotifiedCycles: finiteNumberOrNull(options.maxNotifiedCycles) ?? DEFAULT_MAX_NOTIFIED_CYCLES,
+    pendingTtlMs: finiteNumberOrNull(options.pendingTtlMs) ?? DEFAULT_PENDING_TTL_MS,
+    scheduledResetBufferMs: finiteNumberOrNull(options.scheduledResetBufferMs) ?? DEFAULT_SCHEDULED_RESET_BUFFER_MS,
+    retryDelayMs: finiteNumberOrNull(options.retryDelayMs) ?? DEFAULT_ALARM_RETRY_DELAY_MS,
+    notifyOnReset: options.notifyOnReset !== false,
+    notifyOnPreReset: options.notifyOnPreReset === true,
+    preResetMinutes: clampInt(options.preResetMinutes, 5, 120, DEFAULT_PRE_RESET_MINUTES),
+    preResetMinRemainingPercent: clampInt(
+      options.preResetMinRemainingPercent,
+      0,
+      100,
+      DEFAULT_PRE_RESET_MIN_REMAINING_PERCENT
+    ),
+    mutedSet: new Set(
+      (Array.isArray(options.mutedProviders) ? options.mutedProviders : [])
+        .map((id) => cleanText(id).toLowerCase())
+        .filter(Boolean)
+    )
+  };
+}
+
+function resolveScheduledWindowSnapshot(entry, baseline) {
+  if (baseline?.awaitingFreshReset) return null;
+  const effectiveResetsAtMs = parseTimestampMs(baseline?.resetsAt) ?? entry.resetsAtMs;
+  if (effectiveResetsAtMs === null) return null;
+  const effectiveResetsAtIso = toIsoOrNull(effectiveResetsAtMs);
+  const usedPercent = entry.usedPercent !== null
+    ? entry.usedPercent
+    : finiteNumberOrNull(baseline?.usedPercent);
+  return {
+    resetsAtMs: effectiveResetsAtMs,
+    resetsAtIso: effectiveResetsAtIso,
+    usedPercent
+  };
+}
+
+// Compute the earliest epoch millisecond at which an offline Hub (e.g. Cloudflare
+// Durable Object alarm) should wake up to emit a pre-reset reminder, a scheduled
+// quota reset alert, or retry an undelivered pending event. Pure and non-mutating.
+function nextScheduledAlertTimeMs(limits, state, options = {}) {
+  const cfg = buildScheduledOptions(options);
+  const normalized = normalizeResetDetectorState(state);
+  let earliestMs = null;
+  const consider = (candidateMs) => {
+    if (!Number.isFinite(candidateMs)) return;
+    if (earliestMs === null || candidateMs < earliestMs) earliestMs = candidateMs;
+  };
+
+  for (const [cycleKey, pending] of Object.entries(normalized.pendingEvents)) {
+    const expired = (cfg.nowMs - pending.firstSeenAtMs) > cfg.pendingTtlMs;
+    const provider = cleanText(pending.event?.provider).toLowerCase();
+    if (expired || Object.hasOwn(normalized.notifiedCycles, cycleKey) || cfg.mutedSet.has(provider)) {
+      continue;
+    }
+    consider(cfg.nowMs + Math.max(1_000, cfg.retryDelayMs));
+  }
+
+  if (!cfg.notifyOnReset && !cfg.notifyOnPreReset) {
+    return earliestMs;
+  }
+
+  const seenKeys = new Set();
+  const entries = extractEligibleWindows(limits, {
+    includeExpiry: cfg.includeExpiry,
+    includeCredits: cfg.includeCredits
+  });
+
+  for (const entry of entries) {
+    if (seenKeys.has(entry.windowKey)) continue;
+    seenKeys.add(entry.windowKey);
+    if (cfg.mutedSet.has(entry.provider)) continue;
+
+    const baseline = normalized.windows[entry.windowKey];
+    const snap = resolveScheduledWindowSnapshot(entry, baseline);
+    if (!snap) continue;
+
+    if (
+      cfg.notifyOnPreReset
+      && snap.usedPercent !== null
+      && snap.usedPercent > 0
+      && cfg.nowMs < snap.resetsAtMs
+    ) {
+      const remainingPercent = Math.max(0, Math.min(100, 100 - snap.usedPercent));
+      const preResetCycleKey = `pre_reset:${cfg.preResetMinutes}m:${entry.windowKey}@${snap.resetsAtIso}`;
+      if (
+        remainingPercent >= cfg.preResetMinRemainingPercent
+        && !Object.hasOwn(normalized.notifiedCycles, preResetCycleKey)
+        && !Object.hasOwn(normalized.pendingEvents, preResetCycleKey)
+      ) {
+        const triggerAtMs = snap.resetsAtMs - (cfg.preResetMinutes * 60_000);
+        consider(Math.max(cfg.nowMs + 1_000, triggerAtMs));
+      }
+    }
+
+    if (cfg.notifyOnReset && (snap.usedPercent === null || snap.usedPercent > 0)) {
+      const resetCycleKey = `${entry.windowKey}@${snap.resetsAtIso}`;
+      const resetDueAtMs = snap.resetsAtMs + Math.max(0, cfg.scheduledResetBufferMs);
+      const tooOld = (cfg.nowMs - snap.resetsAtMs) > cfg.pendingTtlMs;
+      if (
+        !tooOld
+        && !Object.hasOwn(normalized.notifiedCycles, resetCycleKey)
+        && !Object.hasOwn(normalized.pendingEvents, resetCycleKey)
+      ) {
+        consider(Math.max(cfg.nowMs + 1_000, resetDueAtMs));
+      }
+    }
+  }
+
+  return earliestMs;
+}
+
+// Evaluate due time-based alerts (pre-reset reminders and scheduled quota resets)
+// when no client device is actively ingesting. Marks reset windows with
+// `awaitingFreshReset: true` so waking devices do not emit duplicate reset alerts.
+function detectScheduledLimitAlerts(limits, state, options = {}) {
+  const cfg = buildScheduledOptions(options);
+  const nextState = normalizeResetDetectorState(state);
+
+  const isTriggerEnabled = (eventType) => {
+    if (eventType === 'pre_reset') return cfg.notifyOnPreReset;
+    if (eventType === 'reset') return cfg.notifyOnReset;
+    if (eventType === 'threshold') return options.notifyOnThreshold === true;
+    if (eventType === 'burn_rate') return options.notifyOnBurnRate === true;
+    return false;
+  };
+
+  for (const [cycleKey, pending] of Object.entries(nextState.pendingEvents)) {
+    const expired = (cfg.nowMs - pending.firstSeenAtMs) > cfg.pendingTtlMs;
+    const eventType = cleanText(pending.event?.event).toLowerCase() || 'reset';
+    if (expired || Object.hasOwn(nextState.notifiedCycles, cycleKey) || !isTriggerEnabled(eventType)) {
+      delete nextState.pendingEvents[cycleKey];
+    }
+  }
+
+  function enqueuePendingEvent(cycleKey, eventPayload) {
+    if (
+      Object.hasOwn(nextState.notifiedCycles, cycleKey)
+      || Object.hasOwn(nextState.pendingEvents, cycleKey)
+    ) {
+      return;
+    }
+    nextState.pendingEvents[cycleKey] = {
+      event: eventPayload,
+      firstSeenAtMs: cfg.nowMs,
+      deliveredChannels: {}
+    };
+  }
+
+  if (cfg.notifyOnReset || cfg.notifyOnPreReset) {
+    const seenKeys = new Set();
+    const entries = extractEligibleWindows(limits, {
+      includeExpiry: cfg.includeExpiry,
+      includeCredits: cfg.includeCredits
+    });
+
+    for (const entry of entries) {
+      if (seenKeys.has(entry.windowKey)) continue;
+      seenKeys.add(entry.windowKey);
+      if (cfg.mutedSet.has(entry.provider)) continue;
+
+      const baseline = nextState.windows[entry.windowKey];
+      const snap = resolveScheduledWindowSnapshot(entry, baseline);
+      if (!snap) continue;
+
+      // 1. Scheduled quota reset — due once nowMs reaches resetsAt (+ small buffer)
+      // and still within pendingTtlMs so ancient snapshots never fire late ghosts.
+      const resetDueAtMs = snap.resetsAtMs + Math.max(0, cfg.scheduledResetBufferMs);
+      const resetDue = cfg.notifyOnReset
+        && (snap.usedPercent === null || snap.usedPercent > 0)
+        && cfg.nowMs >= resetDueAtMs
+        && (cfg.nowMs - snap.resetsAtMs) <= cfg.pendingTtlMs;
+
+      if (resetDue) {
+        const cycleKey = `${entry.windowKey}@${snap.resetsAtIso}`;
+        nextState.windows[entry.windowKey] = {
+          resetsAt: snap.resetsAtIso,
+          usedPercent: 0,
+          awaitingFreshReset: true,
+          staleResetsAtMs: snap.resetsAtMs,
+          lastSeenAtMs: cfg.nowMs,
+          providerUpdatedAt: entry.providerUpdatedAt,
+          sampleAtMs: cfg.nowMs,
+          burnRatePerMs: 0
+        };
+        enqueuePendingEvent(cycleKey, createEventForWindow({
+          event: 'reset',
+          cycleKey,
+          provider: entry.provider,
+          providerRow: entry.providerRow,
+          window: entry.window,
+          prevUsed: snap.usedPercent,
+          nextUsed: 0,
+          previousResetsAt: snap.resetsAtIso,
+          resetsAt: null,
+          nowMs: cfg.nowMs
+        }));
+        continue;
+      }
+
+      // 2. Pre-reset reminder — due inside [resetsAt - preResetMinutes, resetsAt).
+      if (
+        cfg.notifyOnPreReset
+        && snap.usedPercent !== null
+        && snap.usedPercent > 0
+      ) {
+        const msUntilReset = snap.resetsAtMs - cfg.nowMs;
+        const remainingPercent = Math.max(0, Math.min(100, 100 - snap.usedPercent));
+        if (
+          msUntilReset > 0
+          && msUntilReset <= (cfg.preResetMinutes * 60_000)
+          && remainingPercent >= cfg.preResetMinRemainingPercent
+        ) {
+          const cycleKey = `pre_reset:${cfg.preResetMinutes}m:${entry.windowKey}@${snap.resetsAtIso}`;
+          enqueuePendingEvent(cycleKey, createEventForWindow({
+            event: 'pre_reset',
+            cycleKey,
+            provider: entry.provider,
+            providerRow: entry.providerRow,
+            window: entry.window,
+            prevUsed: snap.usedPercent,
+            nextUsed: snap.usedPercent,
+            remainingPercent,
+            minutesUntilReset: Math.max(1, Math.round(msUntilReset / 60_000)),
+            previousResetsAt: snap.resetsAtIso,
+            resetsAt: snap.resetsAtIso,
+            nowMs: cfg.nowMs
+          }));
+        }
+      }
+    }
+  }
+
+  nextState.notifiedCycles = pruneNotifiedCyclesMap(nextState.notifiedCycles, cfg.maxNotifiedCycles);
+
+  const pendingEntries = Object.entries(nextState.pendingEvents)
+    .filter(([cycleKey, pending]) => (
+      !Object.hasOwn(nextState.notifiedCycles, cycleKey)
+      && !cfg.mutedSet.has(cleanText(pending.event?.provider).toLowerCase())
+    ))
+    .sort((a, b) => (
+      a[1].firstSeenAtMs !== b[1].firstSeenAtMs
+        ? a[1].firstSeenAtMs - b[1].firstSeenAtMs
+        : a[0].localeCompare(b[0])
+    ));
+
+  const events = [];
+  const pendingDeliveredChannels = {};
+  for (const [cycleKey, pending] of pendingEntries) {
+    events.push(buildResetEvent(pending.event));
+    pendingDeliveredChannels[cycleKey] = { ...pending.deliveredChannels };
+  }
+
+  return { events, nextState, pendingDeliveredChannels };
+}
+
 module.exports = {
+  DEFAULT_ALARM_RETRY_DELAY_MS,
   DEFAULT_JITTER_TOLERANCE_MS,
   DEFAULT_MAX_NOTIFIED_CYCLES,
   DEFAULT_PENDING_TTL_MS,
+  DEFAULT_SCHEDULED_RESET_BUFFER_MS,
   DEFAULT_WINDOW_TTL_MS,
   detectLimitResets,
+  detectScheduledLimitAlerts,
   emptyResetDetectorState,
   markCyclesNotified,
+  nextScheduledAlertTimeMs,
   normalizeResetDetectorState,
   recordChannelDeliveries
 };

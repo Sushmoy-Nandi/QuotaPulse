@@ -8,11 +8,15 @@ const test = require('node:test');
 function fakeState() {
   const map = new Map();
   const waitUntilPromises = [];
+  let alarmMs = null;
   return {
     storage: {
       async get(key) { return map.get(key); },
       async put(key, value) { map.set(key, JSON.parse(JSON.stringify(value))); },
       async delete(key) { map.delete(key); },
+      async getAlarm() { return alarmMs; },
+      async setAlarm(ms) { alarmMs = typeof ms === 'number' ? ms : Date.parse(ms); },
+      async deleteAlarm() { alarmMs = null; },
       async list({ prefix } = {}) {
         const out = new Map();
         for (const [key, value] of map) {
@@ -24,6 +28,7 @@ function fakeState() {
     waitUntil(promise) {
       waitUntilPromises.push(promise);
     },
+    get alarmMs() { return alarmMs; },
     map,
     waitUntilPromises
   };
@@ -1068,4 +1073,197 @@ test('Worker dispatches threshold and pre-reset alerts via Telegram when configu
   const texts = outbound.map((entry) => entry.body.text);
   assert.ok(texts.some((text) => /reached 80%/.test(text)));
   assert.ok(texts.some((text) => /resets in \d+m/.test(text)));
+});
+
+test('Worker Durable Object alarm dispatches offline pre-reset and reset Telegram alerts without duplicating when the PC wakes up', async () => {
+  const botToken = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw';
+  const { hub, state } = await createWorkerHub({
+    TOKEN_MONITOR_SECRET: 'shh',
+    TOKEN_MONITOR_TELEGRAM_BOT_TOKEN: botToken
+  });
+
+  let currentMs = Date.parse('2026-12-24T10:00:00.000Z');
+  hub.now = () => currentMs;
+
+  const outbound = [];
+  hub.fetchImpl = async (url, init = {}) => {
+    outbound.push({ url: String(url), body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: outbound.length } }), { status: 200 });
+  };
+
+  await hub.fetch(authedRequest('/api/notifications', {
+    method: 'PUT',
+    body: {
+      baseUpdatedAt: '',
+      config: {
+        enabled: true,
+        timeZone: 'Asia/Dhaka',
+        notifyOnReset: true,
+        notifyOnPreReset: true,
+        preResetMinutes: 15,
+        preResetMinRemainingPercent: 10,
+        desktopEnabled: false,
+        emailEnabled: false,
+        telegramEnabled: true,
+        webhookEnabled: false,
+        telegram: { chatIds: ['2083285237'] }
+      }
+    }
+  }));
+
+  const resetsAt = '2026-12-24T12:00:00.000Z';
+  const resetsAtMs = Date.parse(resetsAt);
+  const unusedResetsAt = '2026-12-24T11:00:00.000Z';
+
+  // PC ingests active Codex window (84% used, 16% left) + untouched Claude window (0% used), then turns off.
+  await hub.fetch(authedRequest('/api/ingest', {
+    method: 'POST',
+    headers: { 'x-token-monitor-response': 'minimal' },
+    body: {
+      deviceId: 'laptop',
+      updatedAt: new Date(currentMs).toISOString(),
+      limits: {
+        updatedAt: new Date(currentMs).toISOString(),
+        providers: [
+          {
+            provider: 'codex',
+            accountKey: 'sha256:sushmoy-codex',
+            accountEmail: 'sushmoy@example.com',
+            accountLabel: 'Plus',
+            status: 'ok',
+            updatedAt: new Date(currentMs).toISOString(),
+            windows: [
+              { kind: 'session', label: '5-hour', usedPercent: 84, remainingPercent: 16, resetsAt }
+            ]
+          },
+          {
+            provider: 'claude',
+            accountKey: 'sha256:sushmoy-claude',
+            accountLabel: 'Pro',
+            status: 'ok',
+            updatedAt: new Date(currentMs).toISOString(),
+            windows: [
+              { kind: 'session', label: '5-hour', usedPercent: 0, remainingPercent: 100, resetsAt: unusedResetsAt }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+
+  // Alarm should ignore untouched 0% Claude window and schedule at Codex pre-reset (11:45:00Z).
+  assert.equal(state.alarmMs, resetsAtMs - 15 * 60_000);
+  assert.equal(outbound.length, 0);
+
+  // 1. PC is OFF — Cloudflare wakes HubDO at 11:45:00Z for pre-reset reminder.
+  currentMs = state.alarmMs;
+  await hub.alarm();
+  assert.equal(outbound.length, 1);
+  assert.match(outbound[0].body.text, /sushmoy@example\.com/);
+  assert.match(outbound[0].body.text, /resets in 15m/);
+  assert.match(outbound[0].body.text, /GMT\+6/);
+  // Next alarm automatically advances to scheduled reset (12:00:05Z).
+  assert.equal(state.alarmMs, resetsAtMs + 5_000);
+
+  // 2. PC is STILL OFF — Cloudflare wakes HubDO at 12:00:05Z for scheduled quota reset.
+  currentMs = state.alarmMs;
+  await hub.alarm();
+  assert.equal(outbound.length, 2);
+  assert.match(outbound[1].body.text, /sushmoy@example\.com/);
+  assert.match(outbound[1].body.text, /quota reset/i);
+  assert.match(outbound[1].body.text, /84% -> 0% used/);
+  // No more future windows -> alarm cleared.
+  assert.equal(state.alarmMs, null);
+
+  // 3. PC turns back ON 20 minutes later and ingests the new rolled window (17:00:00Z, 0% used).
+  currentMs = resetsAtMs + 20 * 60_000;
+  await hub.fetch(authedRequest('/api/ingest', {
+    method: 'POST',
+    headers: { 'x-token-monitor-response': 'minimal' },
+    body: {
+      deviceId: 'laptop',
+      updatedAt: new Date(currentMs).toISOString(),
+      limits: {
+        updatedAt: new Date(currentMs).toISOString(),
+        providers: [
+          {
+            provider: 'codex',
+            accountKey: 'sha256:sushmoy-codex',
+            accountEmail: 'sushmoy@example.com',
+            accountLabel: 'Plus',
+            status: 'ok',
+            updatedAt: new Date(currentMs).toISOString(),
+            windows: [
+              { kind: 'session', label: '5-hour', usedPercent: 0, remainingPercent: 100, resetsAt: '2026-12-24T17:00:00.000Z' }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+  await hub.flushNotifications();
+
+  // Zero duplicate reset alerts!
+  assert.equal(outbound.length, 2);
+});
+
+test('Worker Durable Object alarm retries failed offline Telegram delivery on the next alarm tick', async () => {
+  const botToken = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw';
+  const { hub, state } = await createWorkerHub({
+    TOKEN_MONITOR_SECRET: 'shh',
+    TOKEN_MONITOR_TELEGRAM_BOT_TOKEN: botToken
+  });
+
+  let currentMs = Date.parse('2026-12-24T10:00:00.000Z');
+  hub.now = () => currentMs;
+
+  let attempts = 0;
+  hub.fetchImpl = async () => {
+    attempts += 1;
+    if (attempts === 1) return new Response('bad gateway', { status: 502 });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 99 } }), { status: 200 });
+  };
+
+  await hub.fetch(authedRequest('/api/notifications', {
+    method: 'PUT',
+    body: {
+      baseUpdatedAt: '',
+      config: {
+        enabled: true,
+        notifyOnReset: true,
+        notifyOnPreReset: false,
+        desktopEnabled: false,
+        emailEnabled: false,
+        telegramEnabled: true,
+        webhookEnabled: false,
+        telegram: { chatIds: ['2083285237'] }
+      }
+    }
+  }));
+
+  const resetsAt = '2026-12-24T11:00:00.000Z';
+  const resetsAtMs = Date.parse(resetsAt);
+  await hub.fetch(authedRequest('/api/ingest', {
+    method: 'POST',
+    headers: { 'x-token-monitor-response': 'minimal' },
+    body: {
+      deviceId: 'laptop',
+      updatedAt: new Date(currentMs).toISOString(),
+      limits: limitsSnapshot({ updatedAt: new Date(currentMs).toISOString(), resetsAt, usedPercent: 90 })
+    }
+  }));
+
+  assert.equal(state.alarmMs, resetsAtMs + 5_000);
+
+  // First alarm fires -> Telegram 502 -> retry alarm scheduled 60s later.
+  currentMs = state.alarmMs;
+  await hub.alarm();
+  assert.equal(attempts, 1);
+  assert.equal(state.alarmMs, currentMs + 60_000);
+
+  // Second alarm fires -> retry succeeds -> alarm cleared.
+  currentMs = state.alarmMs;
+  await hub.alarm();
+  assert.equal(attempts, 2);
+  assert.equal(state.alarmMs, null);
 });

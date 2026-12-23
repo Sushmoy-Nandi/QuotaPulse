@@ -114,6 +114,10 @@ export class HubDO {
     this.notificationConfigQueue = Promise.resolve();
   }
 
+  nowMs() {
+    return typeof this.now === 'function' ? this.now() : Date.now();
+  }
+
   get secret() {
     return String(this.env.TOKEN_MONITOR_SECRET || '').trim();
   }
@@ -247,14 +251,16 @@ export class HubDO {
               updatedState = resetDetector.recordChannelDeliveries(
                 updatedState,
                 newlyDelivered,
-                outcome?.activeChannels
+                outcome?.activeChannels,
+                this.nowMs()
               );
             }
             if (deliveredKeys.length > 0) {
-              updatedState = resetDetector.markCyclesNotified(updatedState, deliveredKeys);
+              updatedState = resetDetector.markCyclesNotified(updatedState, deliveredKeys, this.nowMs());
             }
             await this.state.storage.put(NOTIFICATIONS_STATE_KEY, updatedState);
             for (const key of keys) this.inFlightCycleKeys.delete(key);
+            await this.syncNotificationAlarm({ state: updatedState, effectiveConfig });
           });
         }
         return outcome;
@@ -272,19 +278,153 @@ export class HubDO {
     return task;
   }
 
-  async handleLimitResets(prevLimits) {
+  async syncNotificationAlarm({ limits, state, effectiveConfig } = {}) {
+    const storage = this.state?.storage;
+    if (!storage || (typeof storage.setAlarm !== 'function' && typeof storage.deleteAlarm !== 'function')) {
+      return null;
+    }
+    const resolved = effectiveConfig
+      ? { effectiveConfig }
+      : await this.resolveNotificationRuntime();
+    const cfg = resolved.effectiveConfig;
+    const hasExternalChannel = Boolean(
+      cfg?.emailEnabled || cfg?.telegramEnabled || cfg?.webhookEnabled
+    );
+    const active = Boolean(cfg?.enabled) && hasExternalChannel
+      && (cfg?.notifyOnReset !== false || cfg?.notifyOnPreReset === true);
+
+    if (!active) {
+      if (typeof storage.deleteAlarm === 'function') {
+        await storage.deleteAlarm().catch(() => {});
+      }
+      return null;
+    }
+
+    const currentLimits = limits || aggregateDevices(await this.listDevices(), this.staleAfterMs, this.nowMs()).limits;
+    const currentState = state || await this.getNotificationState();
+    const nextAtMs = resetDetector.nextScheduledAlertTimeMs(currentLimits, currentState, {
+      ...notifyConfig.detectorOptionsFromConfig(cfg),
+      nowMs: this.nowMs()
+    });
+
+    if (nextAtMs !== null && typeof storage.setAlarm === 'function') {
+      await storage.setAlarm(nextAtMs);
+      return nextAtMs;
+    }
+    if (typeof storage.deleteAlarm === 'function') {
+      await storage.deleteAlarm().catch(() => {});
+    }
+    return null;
+  }
+
+  async alarm() {
     let dispatchJob = null;
+    let savedLimits = null;
+    let savedState = null;
+    let savedConfig = null;
 
     await this.enqueueNotificationStateOp(async () => {
       const { effectiveConfig, secrets } = await this.resolveNotificationRuntime();
+      savedConfig = effectiveConfig;
+      const currentState = await this.getNotificationState();
+      const devices = await this.listDevices();
+      savedLimits = aggregateDevices(devices, this.staleAfterMs, this.nowMs()).limits;
+      const notificationsActive = notifyConfig.hasActiveAlertTriggers(effectiveConfig);
+      const hasExternalChannel = Boolean(
+        effectiveConfig.emailEnabled || effectiveConfig.telegramEnabled || effectiveConfig.webhookEnabled
+      );
+
+      if (!notificationsActive || !hasExternalChannel) {
+        savedState = currentState;
+        return;
+      }
+
+      const { events, nextState, pendingDeliveredChannels } = resetDetector.detectScheduledLimitAlerts(
+        savedLimits,
+        currentState,
+        {
+          ...notifyConfig.detectorOptionsFromConfig(effectiveConfig),
+          nowMs: this.nowMs()
+        }
+      );
+
+      let stateToSave = nextState;
+
+      if (events.length > 0) {
+        const newEvents = events.filter((event) => !this.inFlightCycleKeys.has(event.cycleKey));
+        if (newEvents.length > 0) {
+          const at = new Date(this.nowMs()).toISOString();
+          for (const event of newEvents) {
+            if (!this.sseAnnouncedCycleKeys.has(event.cycleKey)) {
+              this.rememberSseCycleKey(event.cycleKey);
+              for (const client of this.sseClients) {
+                this.writeClient(client, 'limitReset', { type: 'limitReset', event, at });
+              }
+            }
+          }
+          const keys = newEvents.map((event) => event.cycleKey).filter(Boolean);
+          for (const key of keys) this.inFlightCycleKeys.add(key);
+          dispatchJob = {
+            events: newEvents,
+            keys,
+            pendingDeliveredChannels,
+            effectiveConfig,
+            secrets
+          };
+        }
+      }
+
+      try {
+        await this.state.storage.put(NOTIFICATIONS_STATE_KEY, stateToSave);
+        savedState = stateToSave;
+      } catch (error) {
+        if (dispatchJob) {
+          for (const key of dispatchJob.keys) this.inFlightCycleKeys.delete(key);
+          dispatchJob = null;
+        }
+        throw error;
+      }
+    });
+
+    if (dispatchJob) {
+      await this.enqueueNotificationDelivery(
+        dispatchJob.events,
+        dispatchJob.keys,
+        dispatchJob.pendingDeliveredChannels,
+        dispatchJob.effectiveConfig,
+        dispatchJob.secrets
+      );
+      savedState = await this.getNotificationState();
+    }
+
+    await this.syncNotificationAlarm({
+      limits: savedLimits,
+      state: savedState,
+      effectiveConfig: savedConfig
+    });
+  }
+
+  async handleLimitResets(prevLimits) {
+    let dispatchJob = null;
+    let savedLimits = null;
+    let savedState = null;
+    let savedConfig = null;
+
+    await this.enqueueNotificationStateOp(async () => {
+      const { effectiveConfig, secrets } = await this.resolveNotificationRuntime();
+      savedConfig = effectiveConfig;
       const currentState = await this.getNotificationState();
       const nextDevices = await this.listDevices();
-      const nextLimits = aggregateDevices(nextDevices, this.staleAfterMs).limits;
+      const nextLimits = aggregateDevices(nextDevices, this.staleAfterMs, this.nowMs()).limits;
+      savedLimits = nextLimits;
       const { events, nextState, pendingDeliveredChannels } = resetDetector.detectLimitResets(
         prevLimits,
         nextLimits,
         currentState,
-        notifyConfig.detectorOptionsFromConfig(effectiveConfig)
+        {
+          ...notifyConfig.detectorOptionsFromConfig(effectiveConfig),
+          nowMs: this.nowMs()
+        }
       );
       const notificationsActive = notifyConfig.hasActiveAlertTriggers(effectiveConfig);
       if (!notificationsActive) {
@@ -296,7 +436,7 @@ export class HubDO {
       if (notificationsActive && events.length > 0) {
         const newEvents = events.filter((event) => !this.inFlightCycleKeys.has(event.cycleKey));
         if (newEvents.length > 0) {
-          const at = new Date().toISOString();
+          const at = new Date(this.nowMs()).toISOString();
           for (const event of newEvents) {
             if (!this.sseAnnouncedCycleKeys.has(event.cycleKey)) {
               this.rememberSseCycleKey(event.cycleKey);
@@ -326,7 +466,8 @@ export class HubDO {
             // and re-emit after DO eviction.
             stateToSave = resetDetector.markCyclesNotified(
               nextState,
-              newEvents.map((event) => event.cycleKey)
+              newEvents.map((event) => event.cycleKey),
+              this.nowMs()
             );
           }
         }
@@ -334,6 +475,7 @@ export class HubDO {
 
       try {
         await this.state.storage.put(NOTIFICATIONS_STATE_KEY, stateToSave);
+        savedState = stateToSave;
       } catch (error) {
         if (dispatchJob) {
           for (const key of dispatchJob.keys) this.inFlightCycleKeys.delete(key);
@@ -352,6 +494,12 @@ export class HubDO {
         dispatchJob.secrets
       );
     }
+
+    await this.syncNotificationAlarm({
+      limits: savedLimits,
+      state: savedState,
+      effectiveConfig: savedConfig
+    });
   }
 
   async flushNotifications() {
@@ -620,10 +768,12 @@ export class HubDO {
 
     if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/api/notifications') {
       const { doc, effectiveConfig, secrets } = await this.resolveNotificationRuntime();
+      const nextScheduledAlertMs = await this.syncNotificationAlarm({ effectiveConfig });
       return jsonResponse(200, {
         ok: true,
         version: doc.version || 1,
         updatedAt: doc.updatedAt || '',
+        ...(nextScheduledAlertMs !== null ? { nextScheduledAlertAt: new Date(nextScheduledAlertMs).toISOString() } : {}),
         config: notifyConfig.redactNotificationConfig(effectiveConfig, secrets)
       }, {}, request);
     }
@@ -664,6 +814,7 @@ export class HubDO {
         });
         await this.state.storage.put(NOTIFICATIONS_CONFIG_KEY, next);
         this.getNotificationDispatcher(next.config, secrets);
+        const nextScheduledAlertMs = await this.syncNotificationAlarm({ effectiveConfig: next.config });
         const redactedConfig = notifyConfig.redactNotificationConfig(next.config, secrets);
         this.broadcastNotifications(next.updatedAt, redactedConfig);
         return {
@@ -672,6 +823,7 @@ export class HubDO {
             ok: true,
             version: next.version,
             updatedAt: next.updatedAt,
+            ...(nextScheduledAlertMs !== null ? { nextScheduledAlertAt: new Date(nextScheduledAlertMs).toISOString() } : {}),
             config: redactedConfig
           }
         };
@@ -711,6 +863,7 @@ export class HubDO {
     if (request.method === 'DELETE' && url.pathname.startsWith('/api/devices/')) {
       const deviceId = decodeURIComponent(url.pathname.slice('/api/devices/'.length));
       await this.state.storage.delete(`dev:${deviceId}`);
+      await this.syncNotificationAlarm();
       this.broadcast('delete').catch(() => {});
       return jsonResponse(200, { ok: true, deviceId });
     }
