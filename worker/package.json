@@ -1,5 +1,5 @@
 {
-  "name": "token-monitor-hub-worker",
+  "name": "quotapulse",
   "private": true,
   "version": "0.63.0",
   "description": "Cloudflare Worker deployment of the QuotaPulse hub.",
