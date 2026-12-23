@@ -164,13 +164,27 @@ export class HubDO {
     return { doc, effectiveConfig, secrets: envNotifications.secrets };
   }
 
+  async workerOutboundFetch(url, init) {
+    if (this.fetchImpl) return this.fetchImpl(url, init);
+    // Cloudflare Workers rejects `redirect: 'error'` in Durable Objects without
+    // opt-in flags. Emulate identical no-redirect protection via `redirect: 'manual'`
+    // and explicitly reject any 3xx response so secrets never cross origins.
+    const wantsNoRedirect = init && typeof init === 'object' && init.redirect === 'error';
+    const nextInit = wantsNoRedirect ? { ...init, redirect: 'manual' } : init;
+    const response = await globalThis.fetch(url, nextInit);
+    if (wantsNoRedirect && response && response.status >= 300 && response.status < 400) {
+      throw new Error(`Unexpected redirect response (HTTP ${response.status})`);
+    }
+    return response;
+  }
+
   getNotificationDispatcher(effectiveConfig, secrets) {
     const signature = JSON.stringify({ effectiveConfig, secrets });
     if (!this.notificationDispatcher) {
       this.notificationDispatcher = notifyDispatcher.createNotificationDispatcher({
         config: effectiveConfig,
         secrets,
-        fetch: (...args) => (this.fetchImpl || globalThis.fetch)(...args),
+        fetch: (...args) => this.workerOutboundFetch(...args),
         createSmtpSender: null
       });
       this.notificationDispatcherSignature = signature;
