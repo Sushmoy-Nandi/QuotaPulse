@@ -1,6 +1,7 @@
 name = "quotapulse-hub"
 main = "src/index.js"
 compatibility_date = "2025-05-01"
+compatibility_flags = ["fetch_redirect_error"]
 
 [[durable_objects.bindings]]
 name = "HUB"
