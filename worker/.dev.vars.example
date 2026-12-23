@@ -1,0 +1,55 @@
+# Secrets for the Token Monitor hub Worker.
+#
+# This file exists so the "Deploy to Cloudflare" button prompts for these
+# values during setup (Cloudflare reads secret names from .dev.vars.example).
+# For local dev, copy it to `.dev.vars` (git-ignored) and fill in real values.
+# To set them on an already-deployed Worker, use `wrangler secret put <NAME>`
+# or the dashboard: Settings → Variables and Secrets → Add → Secret.
+
+# Required. Shared secret for protected hub routes.
+# Agents, widgets, and API clients must present it when posting or reading
+# private stats.
+# Generate a long random string, e.g. `openssl rand -hex 32`.
+# While unset, protected data endpoints return 503 secret_required.
+TOKEN_MONITOR_SECRET=
+
+# Optional. Set to 1 to expose the unauthenticated GET /api/public/stats
+# endpoint (device records and account identifiers are stripped). Blank = off.
+PUBLIC_STATS_ENABLED=
+
+# Optional notification secrets. Never stored in Durable Object storage; set
+# here or via `wrangler secret put` when enabling Worker email/Telegram/webhook delivery.
+# Cloudflare Workers use the HTTP Email API (not raw TCP SMTP), Telegram Bot API, and webhooks.
+TOKEN_MONITOR_EMAIL_API_KEY=
+TOKEN_MONITOR_TELEGRAM_BOT_TOKEN=
+TOKEN_MONITOR_WEBHOOK_BEARER_TOKEN=
+
+# Optional fallback notification configuration used until settings are saved via
+# PUT /api/notifications. Leave blank if configuring notifications from the widget.
+# TOKEN_MONITOR_NOTIFY_ENABLED=1
+# TOKEN_MONITOR_NOTIFY_TIMEZONE=Asia/Dhaka
+# TOKEN_MONITOR_NOTIFY_ON_RESET=1
+# TOKEN_MONITOR_NOTIFY_ON_THRESHOLD=0
+# TOKEN_MONITOR_NOTIFY_THRESHOLDS=80,100
+# TOKEN_MONITOR_NOTIFY_ON_PRE_RESET=0
+# TOKEN_MONITOR_NOTIFY_PRE_RESET_MINUTES=15
+# TOKEN_MONITOR_NOTIFY_PRE_RESET_MIN_REMAINING=0
+# TOKEN_MONITOR_NOTIFY_ON_BURN_RATE=0
+# TOKEN_MONITOR_NOTIFY_BURN_RATE_LEAD_MINUTES=60
+# TOKEN_MONITOR_NOTIFY_DESKTOP=1
+# TOKEN_MONITOR_NOTIFY_EMAIL=0
+# TOKEN_MONITOR_NOTIFY_TELEGRAM=0
+# TOKEN_MONITOR_NOTIFY_WEBHOOK=0
+# TOKEN_MONITOR_NOTIFY_EMAIL_TRANSPORT=api
+# TOKEN_MONITOR_NOTIFY_MUTED_PROVIDERS=
+# TOKEN_MONITOR_NOTIFY_RECIPIENTS=
+# TOKEN_MONITOR_EMAIL_API_PROVIDER=resend
+# TOKEN_MONITOR_EMAIL_API_URL=https://api.resend.com/emails
+# TOKEN_MONITOR_EMAIL_API_FROM_ADDR=
+# TOKEN_MONITOR_EMAIL_API_FROM_NAME=Token Monitor
+# TOKEN_MONITOR_EMAIL_API_DELIVERY_MODE=bcc
+# TOKEN_MONITOR_TELEGRAM_CHAT_IDS=
+# TOKEN_MONITOR_TELEGRAM_SILENT=0
+# TOKEN_MONITOR_WEBHOOK_URL=
+# TOKEN_MONITOR_WEBHOOK_TIMEOUT_SECONDS=5
+# TOKEN_MONITOR_WEBHOOK_RETRIES=2

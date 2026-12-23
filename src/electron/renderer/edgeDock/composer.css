@@ -1,0 +1,334 @@
+/* ---- Edge dock composer -------------------------------------------------
+   A vertical miniature of the dock (drag to reorder, click to configure, + to
+   add) beside the selected item's options. Deliberately not the tray
+   composer's horizontal strip: the dock is a column, so its editor is one. */
+.edge-dock-composer {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 0 4px;
+}
+.edge-dock-composer-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+}
+.edge-dock-composer-heading-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.edge-dock-composer-heading-hint {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.edge-dock-composer-reset {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    color 140ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform 120ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.edge-dock-composer-reset:hover { background: rgba(var(--accent-rgb), 0.12); }
+.edge-dock-composer-reset:active { transform: scale(0.98); }
+.edge-dock-composer-reset:focus-visible {
+  background: rgba(var(--accent-rgb), 0.12);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.edge-dock-composer-body {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  min-width: 0;
+}
+.edge-dock-composer-rail {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-radius: 16px;
+  background: rgba(var(--sunken-rgb), 0.72);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.edge-dock-composer-item {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(var(--overlay-rgb), 0.04);
+  box-shadow: inset 0 0 0 1px rgba(var(--overlay-rgb), 0.14);
+  color: var(--text);
+  cursor: grab;
+  touch-action: none;
+  transform: translateY(calc(var(--drag-y, 0px) + var(--drag-shift, 0px)));
+  transition:
+    transform 170ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    box-shadow 140ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    background-color 140ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.edge-dock-composer-item.is-stat {
+  width: 40px;
+  height: 28px;
+  border-radius: 8px;
+}
+.edge-dock-composer-item:hover { background: rgba(var(--overlay-rgb), 0.08); }
+.edge-dock-composer-item.is-selected {
+  background: rgba(var(--accent-rgb), 0.14);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.edge-dock-composer-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.edge-dock-composer-item.dragging {
+  z-index: 2;
+  scale: 1.04;
+  cursor: grabbing;
+  transition: box-shadow 140ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    background-color 140ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.edge-dock-composer-rail.is-landing .edge-dock-composer-item {
+  transition: box-shadow 140ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    background-color 140ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.edge-dock-composer-mark {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  background-color: var(--text);
+  -webkit-mask-position: center; mask-position: center;
+  -webkit-mask-size: contain;    mask-size: contain;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+}
+.edge-dock-composer-mark.is-small { width: 14px; height: 14px; }
+.edge-dock-composer-mark.is-fallback {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--composer-color, var(--accent));
+  -webkit-mask: none;
+  mask: none;
+}
+.edge-dock-composer-mark.is-stat {
+  width: auto;
+  height: auto;
+  background: none;
+  -webkit-mask: none;
+  mask: none;
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+.edge-dock-composer-add {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-top: 4px;
+  padding: 0;
+  border: 1px dashed var(--line-strong);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 140ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color 140ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    background-color 140ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform 120ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.edge-dock-composer-add:hover,
+.edge-dock-composer-add.is-open {
+  border-color: rgba(var(--accent-rgb), 0.7);
+  background: rgba(var(--accent-rgb), 0.12);
+  color: var(--accent);
+}
+.edge-dock-composer-add:active { transform: scale(0.98); }
+.edge-dock-composer-add:focus-visible {
+  border-color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.12);
+  color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.edge-dock-composer-detail {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(var(--overlay-rgb), var(--control-alpha));
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.edge-dock-composer-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text);
+  font-size: 12px;
+}
+.edge-dock-composer-detail-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.edge-dock-composer-remove {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--red);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform 120ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.edge-dock-composer-remove:hover { background: rgba(var(--overlay-rgb), 0.08); }
+.edge-dock-composer-remove:active { transform: scale(0.98); }
+.edge-dock-composer-remove:focus-visible {
+  background: rgba(var(--overlay-rgb), 0.08);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.edge-dock-composer-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.settings-panel .edge-dock-composer-switch { min-height: 28px; }
+.settings-panel .edge-dock-composer-choice {
+  min-height: 32px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.edge-dock-composer-choice .inline-options { flex-wrap: wrap; justify-content: flex-end; }
+.edge-dock-composer-choice .inline-option { padding-inline: 8px; }
+.edge-dock-composer-menu { display: grid; gap: 12px; }
+.edge-dock-composer-menu-group,
+.edge-dock-composer-accounts { display: grid; gap: 4px; }
+.edge-dock-composer-menu-title {
+  padding: 0 8px 4px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+.edge-dock-composer-menu-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform 120ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.edge-dock-composer-menu-option:hover { background: rgba(var(--overlay-rgb), 0.08); }
+.edge-dock-composer-menu-option:active { transform: scale(0.98); }
+.edge-dock-composer-menu-option:focus-visible {
+  background: rgba(var(--overlay-rgb), 0.08);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.edge-dock-composer-empty { color: var(--muted); font-size: 11px; }
+.settings-panel label.edge-dock-composer-account {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: 0;
+  min-height: 28px;
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.settings-panel label.edge-dock-composer-account:hover { background: rgba(var(--overlay-rgb), 0.06); }
+/* The settings panel stretches inputs to the row; a checkbox must keep its own
+   size or it drifts to the middle of the row. */
+.settings-panel label.edge-dock-composer-account > input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.settings-panel label.edge-dock-composer-account > input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.edge-dock-composer-account-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.edge-dock-composer-account-plan { flex: 0 0 auto; color: var(--muted); font-size: 10px; }
+
+html[data-reduce-motion="on"] .edge-dock-composer *,
+html[data-reduce-motion="on"] .edge-dock-composer *::before,
+html[data-reduce-motion="on"] .edge-dock-composer *::after {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .edge-dock-composer *,
+  .edge-dock-composer *::before,
+  .edge-dock-composer *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>QuotaPulse — Usage Dashboard</title>
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="dashboard.css" />
+  </head>
+  <body>
+    <header class="dash-header">
+      <div class="dash-brand">
+        <svg class="app-brand-logo" viewBox="0 0 24 24" aria-hidden="true"><path class="app-brand-ring" d="M18.6 6.8A8.5 8.5 0 1 0 18.6 17.2"/><path class="app-brand-pulse" d="M6.2 12h2.6l2-5.2 2.4 10 1.9-4.8h5.3"/></svg>
+        <span class="dash-brand-name">QuotaPulse</span>
+        <span class="dash-brand-sep" aria-hidden="true"></span>
+        <div class="dash-title" data-i18n="dashboard.title">Usage Dashboard</div>
+      </div>
+
+      <nav class="dash-tabs" aria-label="Dashboard sections">
+        <button id="activityTab" class="dash-tab active" type="button" data-tab="activity" aria-current="page" data-i18n="dashboard.tab.activity">Overview</button>
+        <button id="trendsTab" class="dash-tab" type="button" data-tab="trends" data-i18n="dashboard.tab.trends">Trends</button>
+      </nav>
+
+      <div class="dash-header-actions">
+        <button id="themeToggle" class="icon-button" type="button" title="Toggle surface opacity" aria-label="Toggle surface opacity">
+          <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button id="refreshBtn" class="icon-button" type="button" title="Refresh" aria-label="Refresh">
+          <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.3-3.4"/><path d="M13 2.8v2.7h-2.7"/></svg>
+        </button>
+        <button id="minBtn" class="icon-button" type="button" title="Minimize" aria-label="Minimize">
+          <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9"/></svg>
+        </button>
+        <button id="closeBtn" class="icon-button" type="button" title="Close" aria-label="Close">
+          <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <section id="trendsPane" class="dash-pane hidden">
+      <div class="dash-controls">
+        <div class="dash-control-row">
+          <div class="seg" data-control="stack">
+            <button class="seg-btn active" type="button" data-stack="client" aria-pressed="true" data-i18n="dashboard.stack.client">By tool</button>
+            <button class="seg-btn" type="button" data-stack="model" aria-pressed="false" data-i18n="dashboard.stack.model">By model</button>
+          </div>
+          <div class="seg" data-control="mode">
+            <button class="seg-btn active" type="button" data-mode="bars" aria-pressed="true" data-i18n="dashboard.mode.bars">Bars</button>
+            <button class="seg-btn" type="button" data-mode="kline" aria-pressed="false" data-i18n="dashboard.mode.kline">K-line</button>
+          </div>
+          <div id="rangeSelect" class="dash-range-group"></div>
+        </div>
+      </div>
+      <div class="dash-trends-body">
+        <div id="dashChart" class="dash-chart-wrap"></div>
+        <div id="dashLegend" class="dash-legend"></div>
+      </div>
+    </section>
+
+    <section id="activityPane" class="dash-pane">
+      <div id="dashCards" class="dash-cards"></div>
+      <div class="dash-heatmap-block">
+        <div class="dash-heatmap-title-row">
+          <div class="dash-heatmap-heading">
+            <div class="dash-heatmap-title" data-i18n="dashboard.heatmap.title">Token Activity</div>
+            <div class="dash-heatmap-scale" aria-hidden="true">
+              <span class="dash-scale-label" data-i18n="home.less">Less</span>
+              <span class="dash-scale-swatch lvl-0"></span>
+              <span class="dash-scale-swatch lvl-1"></span>
+              <span class="dash-scale-swatch lvl-2"></span>
+              <span class="dash-scale-swatch lvl-3"></span>
+              <span class="dash-scale-swatch lvl-4"></span>
+              <span class="dash-scale-label" data-i18n="home.more">More</span>
+            </div>
+          </div>
+          <div class="seg seg--sm" data-control="heatmapMetric">
+            <button type="button" class="seg-btn" data-val="tokens" aria-pressed="false" data-i18n="dashboard.heatmap.tokens">Tokens</button>
+            <button type="button" class="seg-btn active" data-val="cost" aria-pressed="true" data-i18n="dashboard.heatmap.cost">Cost</button>
+          </div>
+        </div>
+        <div id="dashHeatmap" class="dash-heatmap-wrap"></div>
+      </div>
+      <div id="dashBreakdown" class="dash-breakdown"></div>
+    </section>
+
+    <div id="dashEmpty" class="dash-empty hidden" data-i18n="dashboard.empty">No usage history yet</div>
+    <div id="dashTooltip" class="dash-tooltip hidden"></div>
+
+    <script src="../../shared/clientCatalog.js"></script>
+    <script src="../../shared/vendorPresentation.js"></script>
+    <script src="usageCharts.js"></script>
+    <script src="themePresets.js"></script>
+    <script src="i18n.js"></script>
+    <script src="../../shared/compactTokens.js"></script>
+    <script src="../../shared/currency.js"></script>
+    <script src="../../shared/compactMoney.js"></script>
+    <script src="../../shared/fontSettings.js"></script>
+    <script src="../motionPreference.js"></script>
+    <script src="statsRenderScheduler.js"></script>
+    <script src="glassRendering.js"></script>
+    <script src="dashboard.js"></script>
+  </body>
+</html>

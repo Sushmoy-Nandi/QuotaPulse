@@ -1,0 +1,856 @@
+'use strict';
+
+// Notification configuration schema, validation, redaction, and env parsing.
+// Require-free and free of Node built-ins so both the Cloudflare Worker and
+// CredentialStore can import this module directly without cycles.
+
+const NOTIFICATION_CREDENTIAL_PATHS = Object.freeze({
+  notifySmtpPassword: Object.freeze(['notifications', 'smtpPassword']),
+  notifyWebhookBearerToken: Object.freeze(['notifications', 'webhookBearerToken']),
+  notifyEmailApiKey: Object.freeze(['notifications', 'emailApiKey']),
+  notifyTelegramBotToken: Object.freeze(['notifications', 'telegramBotToken'])
+});
+
+const EMAIL_TRANSPORTS = Object.freeze(['smtp', 'api']);
+const SMTP_PROTOCOLS = Object.freeze(['auto', 'tls', 'starttls', 'none']);
+const DELIVERY_MODES = Object.freeze(['bcc', 'individual']);
+const EMAIL_API_PROVIDERS = Object.freeze(['resend', 'custom']);
+const DEFAULT_RESEND_URL = 'https://api.resend.com/emails';
+const MAX_RECIPIENTS = 100;
+const MAX_TELEGRAM_CHAT_IDS = 50;
+const MAX_MUTED_PROVIDERS = 100;
+const MAX_WEBHOOK_HEADERS = 20;
+const MAX_USAGE_THRESHOLDS = 10;
+const DEFAULT_USAGE_THRESHOLDS = Object.freeze([80, 100]);
+const DEFAULT_PRE_RESET_MINUTES = 15;
+const DEFAULT_PRE_RESET_MIN_REMAINING_PERCENT = 0;
+const DEFAULT_BURN_RATE_LEAD_MINUTES = 60;
+
+const DEFAULT_NOTIFICATION_CONFIG = Object.freeze({
+  enabled: false,
+  timeZone: '',
+  notifyOnReset: true,
+  notifyOnThreshold: false,
+  usageThresholds: DEFAULT_USAGE_THRESHOLDS,
+  notifyOnPreReset: false,
+  preResetMinutes: DEFAULT_PRE_RESET_MINUTES,
+  preResetMinRemainingPercent: DEFAULT_PRE_RESET_MIN_REMAINING_PERCENT,
+  notifyOnBurnRate: false,
+  burnRateLeadMinutes: DEFAULT_BURN_RATE_LEAD_MINUTES,
+  desktopEnabled: true,
+  emailEnabled: false,
+  telegramEnabled: false,
+  webhookEnabled: false,
+  emailTransport: 'smtp',
+  mutedProviders: Object.freeze([]),
+  recipients: Object.freeze([]),
+  smtp: Object.freeze({
+    host: '',
+    port: 587,
+    protocol: 'auto',
+    username: '',
+    fromAddr: '',
+    fromName: 'QuotaPulse',
+    deliveryMode: 'bcc'
+  }),
+  emailApi: Object.freeze({
+    provider: 'resend',
+    url: DEFAULT_RESEND_URL,
+    fromAddr: '',
+    fromName: 'QuotaPulse',
+    deliveryMode: 'bcc'
+  }),
+  telegram: Object.freeze({
+    chatIds: Object.freeze([]),
+    disableNotification: false
+  }),
+  webhook: Object.freeze({
+    url: '',
+    headers: Object.freeze({}),
+    timeoutSeconds: 5,
+    retries: 2
+  })
+});
+
+const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+const BLOCKED_WEBHOOK_HOSTS = new Set([
+  '0.0.0.0',
+  '::',
+  '0:0:0:0:0:0:0:0',
+  '::ffff:0:0',
+  '::ffff:0.0.0.0',
+  '100.100.100.200',
+  '::ffff:6464:64c8',
+  '::ffff:100.100.100.200',
+  'fd00:ec2::254',
+  'metadata.google.internal',
+  'metadata.goog',
+  'metadata.azure.internal',
+  'instance-data'
+]);
+const LOCAL_PART_RE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+$/;
+const DOMAIN_LABEL_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+const TLD_RE = /^(?:[A-Za-z]{2,63}|xn--[A-Za-z0-9-]{2,59})$/;
+const HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,128}$/;
+const TELEGRAM_NUMERIC_CHAT_ID_RE = /^-?[1-9]\d{3,19}$/;
+const TELEGRAM_USERNAME_CHAT_ID_RE = /^@[A-Za-z][A-Za-z0-9_]{3,31}$/;
+const TELEGRAM_BOT_TOKEN_RE = /^\d{5,15}:[A-Za-z0-9_-]{20,128}$/;
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function cleanText(value) {
+  return String(value === null || value === undefined ? '' : value).trim();
+}
+
+function cleanSingleLine(value, maxLength = 256) {
+  const cleaned = String(value === null || value === undefined ? '' : value)
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .trim();
+  return cleaned.length > maxLength ? cleaned.slice(0, maxLength) : cleaned;
+}
+
+function clampInteger(value, min, max, fallback) {
+  if (value === null || value === undefined || value === '') return fallback;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(parsed)));
+}
+
+function validateEmailAddress(addr) {
+  if (typeof addr !== 'string') return false;
+  if (!addr || addr.length > 254) return false;
+  // Reject any CR, LF, ASCII control chars, or whitespace anywhere in the address.
+  if (/[\u0000-\u0020\u007f\s]/.test(addr)) return false;
+
+  const atIndex = addr.indexOf('@');
+  if (atIndex <= 0 || atIndex !== addr.lastIndexOf('@')) return false;
+
+  const local = addr.slice(0, atIndex);
+  const domain = addr.slice(atIndex + 1);
+  if (!local || local.length > 64 || !domain || domain.length > 253) return false;
+  if (local.startsWith('.') || local.endsWith('.') || local.includes('..')) return false;
+  if (!LOCAL_PART_RE.test(local)) return false;
+
+  if (domain.toLowerCase() === 'localhost') return true;
+  if (!domain.includes('.') || domain.startsWith('.') || domain.endsWith('.') || domain.includes('..')) {
+    return false;
+  }
+
+  const labels = domain.split('.');
+  if (labels.length < 2) return false;
+  for (const label of labels) {
+    if (!DOMAIN_LABEL_RE.test(label)) return false;
+  }
+  const tld = labels[labels.length - 1];
+  return TLD_RE.test(tld);
+}
+
+function parseRecipients(value) {
+  const candidates = [];
+  if (typeof value === 'string') {
+    for (const part of value.split(/[,;\r\n]+/)) {
+      const trimmed = part.trim();
+      if (trimmed) candidates.push(trimmed);
+    }
+  } else if (Array.isArray(value)) {
+    for (const entry of value) {
+      if (typeof entry !== 'string') continue;
+      // Reject embedded CR/LF inside individual array entries rather than splitting them.
+      if (/[\r\n]/.test(entry)) continue;
+      const trimmed = entry.trim();
+      if (trimmed) candidates.push(trimmed);
+    }
+  }
+
+  const seen = new Set();
+  const recipients = [];
+  for (const candidate of candidates) {
+    if (!validateEmailAddress(candidate)) continue;
+    const key = candidate.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    recipients.push(candidate);
+    if (recipients.length >= MAX_RECIPIENTS) break;
+  }
+  return recipients;
+}
+
+function validateTelegramChatId(chatId) {
+  if (typeof chatId !== 'string') return false;
+  if (!chatId || chatId.length > 64) return false;
+  if (/[\u0000-\u0020\u007f\s]/.test(chatId)) return false;
+  return TELEGRAM_NUMERIC_CHAT_ID_RE.test(chatId) || TELEGRAM_USERNAME_CHAT_ID_RE.test(chatId);
+}
+
+function parseTelegramChatIds(value) {
+  const candidates = [];
+  if (typeof value === 'string') {
+    for (const part of value.split(/[,;\r\n]+/)) {
+      const trimmed = part.trim();
+      if (trimmed) candidates.push(trimmed);
+    }
+  } else if (Array.isArray(value)) {
+    for (const entry of value) {
+      if (typeof entry !== 'string') continue;
+      if (/[\r\n]/.test(entry)) continue;
+      const trimmed = entry.trim();
+      if (trimmed) candidates.push(trimmed);
+    }
+  }
+
+  const seen = new Set();
+  const chatIds = [];
+  for (const candidate of candidates) {
+    if (!validateTelegramChatId(candidate)) continue;
+    const key = candidate.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    chatIds.push(candidate);
+    if (chatIds.length >= MAX_TELEGRAM_CHAT_IDS) break;
+  }
+  return chatIds;
+}
+
+function validateTelegramBotToken(token) {
+  if (typeof token !== 'string') return false;
+  if (/[\u0000-\u0020\u007f\s]/.test(token)) return false;
+  return TELEGRAM_BOT_TOKEN_RE.test(token);
+}
+
+function validateNotificationTimeZone(value) {
+  if (value === undefined || value === null || value === '') return true;
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'auto') return true;
+  if (trimmed.length > 64 || /[\u0000-\u0020\u007f\s]/.test(trimmed)) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: trimmed });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function normalizeNotificationTimeZone(value) {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'auto') return '';
+  return validateNotificationTimeZone(trimmed) ? trimmed : '';
+}
+
+function parseUsageThresholds(value, fallback = DEFAULT_USAGE_THRESHOLDS) {
+  if (value === undefined || value === null) {
+    return [...fallback];
+  }
+  const tokens = [];
+  if (typeof value === 'string') {
+    if (!value.trim()) return [...fallback];
+    for (const part of value.split(/[,;\r\n\s]+/)) {
+      const cleaned = part.replace(/%$/, '').trim();
+      if (cleaned) tokens.push(cleaned);
+    }
+  } else if (Array.isArray(value)) {
+    if (value.length === 0) return [];
+    for (const entry of value) {
+      if (typeof entry === 'number') {
+        tokens.push(String(entry));
+      } else if (typeof entry === 'string') {
+        const cleaned = entry.replace(/%$/, '').trim();
+        if (cleaned) tokens.push(cleaned);
+      }
+    }
+  } else {
+    return [...fallback];
+  }
+
+  const seen = new Set();
+  const out = [];
+  for (const token of tokens) {
+    if (!/^\d{1,3}$/.test(token)) continue;
+    const num = Number(token);
+    if (!Number.isInteger(num) || num < 1 || num > 100) continue;
+    if (seen.has(num)) continue;
+    seen.add(num);
+    out.push(num);
+    if (out.length >= MAX_USAGE_THRESHOLDS) break;
+  }
+  out.sort((a, b) => a - b);
+  return out;
+}
+
+function hasActiveAlertTriggers(config) {
+  const cfg = isPlainObject(config) ? config : {};
+  if (!cfg.enabled) return false;
+  const notifyOnReset = cfg.notifyOnReset !== undefined ? Boolean(cfg.notifyOnReset) : true;
+  return Boolean(
+    notifyOnReset
+    || cfg.notifyOnThreshold
+    || cfg.notifyOnPreReset
+    || cfg.notifyOnBurnRate
+  );
+}
+
+function detectorOptionsFromConfig(config) {
+  const cfg = normalizeNotificationConfig(config);
+  return {
+    mutedProviders: cfg.mutedProviders,
+    notifyOnReset: cfg.notifyOnReset,
+    notifyOnThreshold: cfg.notifyOnThreshold,
+    usageThresholds: cfg.usageThresholds,
+    notifyOnPreReset: cfg.notifyOnPreReset,
+    preResetMinutes: cfg.preResetMinutes,
+    preResetMinRemainingPercent: cfg.preResetMinRemainingPercent,
+    notifyOnBurnRate: cfg.notifyOnBurnRate,
+    burnRateLeadMinutes: cfg.burnRateLeadMinutes
+  };
+}
+
+function isBlockedWebhookHost(rawHostname) {
+  let host = String(rawHostname || '').trim().toLowerCase();
+  if (host.startsWith('[') && host.endsWith(']')) {
+    host = host.slice(1, -1);
+  }
+  while (host.endsWith('.')) {
+    host = host.slice(0, -1);
+  }
+  if (!host) return true;
+  if (BLOCKED_WEBHOOK_HOSTS.has(host)) return true;
+  if (
+    host.endsWith('.metadata.google.internal')
+    || host.endsWith('.metadata.goog')
+    || host.endsWith('.metadata.azure.internal')
+  ) {
+    return true;
+  }
+  if (/^169\.254\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  if (/^::ffff:(?:0:)?169\.254\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  if (/^::ffff:(?:0:)?a9fe:[0-9a-f]{1,4}$/.test(host)) return true;
+  if (/^(?:0+:)+0+$/.test(host)) return true;
+  if (/^fe[89ab][0-9a-f]:/.test(host)) return true;
+  return false;
+}
+
+function validateWebhookUrl(url) {
+  if (typeof url !== 'string') {
+    return { ok: false, error: 'Webhook URL must be a string' };
+  }
+  if (/[\u0000-\u001f\u007f]/.test(url)) {
+    return { ok: false, error: 'Webhook URL must not contain control characters' };
+  }
+  const trimmed = url.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Webhook URL is required' };
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch (_) {
+    return { ok: false, error: 'Webhook URL is not a valid URL' };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { ok: false, error: 'Webhook URL must use http: or https:' };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: 'Webhook URL must not contain embedded credentials' };
+  }
+  if (!parsed.hostname || /\s/.test(parsed.hostname)) {
+    return { ok: false, error: 'Webhook URL must include a valid hostname' };
+  }
+  if (isBlockedWebhookHost(parsed.hostname)) {
+    return { ok: false, error: 'Webhook URL host is not allowed' };
+  }
+  return { ok: true, url: parsed.toString() };
+}
+
+function normalizeMutedProviders(value) {
+  const items = typeof value === 'string'
+    ? value.split(/[,;\r\n\s]+/)
+    : (Array.isArray(value) ? value : []);
+  const seen = new Set();
+  const out = [];
+  for (const item of items) {
+    const id = cleanText(item).toLowerCase();
+    if (!id || UNSAFE_OBJECT_KEYS.has(id) || !/^[a-z0-9._-]{1,64}$/.test(id)) continue;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+    if (out.length >= MAX_MUTED_PROVIDERS) break;
+  }
+  return out;
+}
+
+function normalizeWebhookHeaders(input) {
+  if (!isPlainObject(input)) return {};
+  const headers = {};
+  let count = 0;
+  for (const [rawKey, rawValue] of Object.entries(input)) {
+    if (count >= MAX_WEBHOOK_HEADERS) break;
+    if (typeof rawKey !== 'string' || typeof rawValue !== 'string') continue;
+    if (/[\r\n\u0000-\u001f\u007f]/.test(rawKey) || /[\r\n\u0000-\u001f\u007f]/.test(rawValue)) continue;
+    const key = rawKey.trim();
+    const lower = key.toLowerCase();
+    if (!key || UNSAFE_OBJECT_KEYS.has(lower) || !HEADER_NAME_RE.test(key)) continue;
+    if (lower === 'host' || lower === 'content-type' || lower === 'content-length') continue;
+    const val = rawValue.trim();
+    if (!val || val.length > 1024) continue;
+    headers[key] = val;
+    count += 1;
+  }
+  return headers;
+}
+
+function normalizeFromAddress(value) {
+  if (typeof value !== 'string') return '';
+  if (/[\r\n]/.test(value)) return '';
+  const trimmed = value.trim();
+  return validateEmailAddress(trimmed) ? trimmed : '';
+}
+
+function normalizeHost(value) {
+  if (typeof value !== 'string') return '';
+  if (/[\r\n\u0000-\u001f\u007f\s]/.test(value.trim())) return '';
+  const trimmed = value.trim();
+  return trimmed.length <= 253 ? trimmed : '';
+}
+
+function normalizeEnum(value, allowed, fallback) {
+  const normalized = cleanText(value).toLowerCase();
+  return allowed.includes(normalized) ? normalized : fallback;
+}
+
+function normalizeNotificationConfig(input) {
+  const raw = isPlainObject(input) ? input : {};
+  const rawSmtp = isPlainObject(raw.smtp) ? raw.smtp : {};
+  const rawEmailApi = isPlainObject(raw.emailApi) ? raw.emailApi : {};
+  const rawTelegram = isPlainObject(raw.telegram) ? raw.telegram : {};
+  const rawWebhook = isPlainObject(raw.webhook) ? raw.webhook : {};
+
+  const emailApiProvider = normalizeEnum(
+    rawEmailApi.provider,
+    EMAIL_API_PROVIDERS,
+    DEFAULT_NOTIFICATION_CONFIG.emailApi.provider
+  );
+  let emailApiUrl = '';
+  if (typeof rawEmailApi.url === 'string' && rawEmailApi.url.trim()) {
+    const validatedApiUrl = validateWebhookUrl(rawEmailApi.url);
+    if (validatedApiUrl.ok) emailApiUrl = validatedApiUrl.url;
+  }
+  if (!emailApiUrl && emailApiProvider === 'resend') {
+    emailApiUrl = DEFAULT_RESEND_URL;
+  }
+
+  let webhookUrl = '';
+  if (typeof rawWebhook.url === 'string' && rawWebhook.url.trim()) {
+    const validatedWebhook = validateWebhookUrl(rawWebhook.url);
+    if (validatedWebhook.ok) webhookUrl = validatedWebhook.url;
+  }
+
+  return {
+    enabled: Boolean(raw.enabled),
+    timeZone: normalizeNotificationTimeZone(raw.timeZone),
+    notifyOnReset: raw.notifyOnReset !== undefined ? Boolean(raw.notifyOnReset) : true,
+    notifyOnThreshold: Boolean(raw.notifyOnThreshold),
+    usageThresholds: parseUsageThresholds(raw.usageThresholds, DEFAULT_USAGE_THRESHOLDS),
+    notifyOnPreReset: Boolean(raw.notifyOnPreReset),
+    preResetMinutes: clampInteger(raw.preResetMinutes, 5, 120, DEFAULT_PRE_RESET_MINUTES),
+    preResetMinRemainingPercent: clampInteger(
+      raw.preResetMinRemainingPercent,
+      0,
+      100,
+      DEFAULT_PRE_RESET_MIN_REMAINING_PERCENT
+    ),
+    notifyOnBurnRate: Boolean(raw.notifyOnBurnRate),
+    burnRateLeadMinutes: clampInteger(raw.burnRateLeadMinutes, 5, 720, DEFAULT_BURN_RATE_LEAD_MINUTES),
+    desktopEnabled: raw.desktopEnabled !== undefined ? Boolean(raw.desktopEnabled) : true,
+    emailEnabled: Boolean(raw.emailEnabled),
+    telegramEnabled: Boolean(raw.telegramEnabled),
+    webhookEnabled: Boolean(raw.webhookEnabled),
+    emailTransport: normalizeEnum(
+      raw.emailTransport,
+      EMAIL_TRANSPORTS,
+      DEFAULT_NOTIFICATION_CONFIG.emailTransport
+    ),
+    mutedProviders: normalizeMutedProviders(raw.mutedProviders),
+    recipients: parseRecipients(raw.recipients),
+    smtp: {
+      host: normalizeHost(rawSmtp.host),
+      port: clampInteger(rawSmtp.port, 1, 65535, DEFAULT_NOTIFICATION_CONFIG.smtp.port),
+      protocol: normalizeEnum(
+        rawSmtp.protocol,
+        SMTP_PROTOCOLS,
+        DEFAULT_NOTIFICATION_CONFIG.smtp.protocol
+      ),
+      username: cleanSingleLine(rawSmtp.username, 256),
+      fromAddr: normalizeFromAddress(rawSmtp.fromAddr),
+      fromName: cleanSingleLine(rawSmtp.fromName, 128) || DEFAULT_NOTIFICATION_CONFIG.smtp.fromName,
+      deliveryMode: normalizeEnum(
+        rawSmtp.deliveryMode,
+        DELIVERY_MODES,
+        DEFAULT_NOTIFICATION_CONFIG.smtp.deliveryMode
+      )
+    },
+    emailApi: {
+      provider: emailApiProvider,
+      url: emailApiUrl,
+      fromAddr: normalizeFromAddress(rawEmailApi.fromAddr),
+      fromName: cleanSingleLine(rawEmailApi.fromName, 128) || DEFAULT_NOTIFICATION_CONFIG.emailApi.fromName,
+      deliveryMode: normalizeEnum(
+        rawEmailApi.deliveryMode,
+        DELIVERY_MODES,
+        DEFAULT_NOTIFICATION_CONFIG.emailApi.deliveryMode
+      )
+    },
+    telegram: {
+      chatIds: parseTelegramChatIds(rawTelegram.chatIds),
+      disableNotification: Boolean(rawTelegram.disableNotification)
+    },
+    webhook: {
+      url: webhookUrl,
+      headers: normalizeWebhookHeaders(rawWebhook.headers),
+      timeoutSeconds: clampInteger(
+        rawWebhook.timeoutSeconds,
+        1,
+        15,
+        DEFAULT_NOTIFICATION_CONFIG.webhook.timeoutSeconds
+      ),
+      retries: clampInteger(
+        rawWebhook.retries,
+        0,
+        5,
+        DEFAULT_NOTIFICATION_CONFIG.webhook.retries
+      )
+    }
+  };
+}
+
+function validateNotificationConfigInput(input) {
+  const raw = isPlainObject(input) ? input : {};
+  const rawSmtp = isPlainObject(raw.smtp) ? raw.smtp : {};
+  const rawEmailApi = isPlainObject(raw.emailApi) ? raw.emailApi : {};
+  const rawTelegram = isPlainObject(raw.telegram) ? raw.telegram : {};
+  const rawWebhook = isPlainObject(raw.webhook) ? raw.webhook : {};
+  const errors = [];
+
+  const emailTransport = normalizeEnum(
+    raw.emailTransport,
+    EMAIL_TRANSPORTS,
+    DEFAULT_NOTIFICATION_CONFIG.emailTransport
+  );
+  const emailApiProvider = normalizeEnum(
+    rawEmailApi.provider,
+    EMAIL_API_PROVIDERS,
+    DEFAULT_NOTIFICATION_CONFIG.emailApi.provider
+  );
+
+  const rawWebhookUrl = typeof rawWebhook.url === 'string' ? rawWebhook.url : '';
+  if (raw.webhookEnabled || rawWebhookUrl.trim()) {
+    const check = validateWebhookUrl(rawWebhookUrl);
+    if (!check.ok) {
+      errors.push({ field: 'webhook.url', message: check.error });
+    }
+  }
+
+  const rawEmailApiUrl = typeof rawEmailApi.url === 'string' ? rawEmailApi.url : '';
+  if (rawEmailApiUrl.trim()) {
+    const check = validateWebhookUrl(rawEmailApiUrl);
+    if (!check.ok) {
+      errors.push({ field: 'emailApi.url', message: check.error });
+    }
+  } else if (raw.emailEnabled && emailTransport === 'api' && emailApiProvider === 'custom') {
+    errors.push({ field: 'emailApi.url', message: 'Email API URL is required' });
+  }
+
+  if (typeof rawSmtp.fromAddr === 'string' && rawSmtp.fromAddr.trim()) {
+    if (/[\r\n]/.test(rawSmtp.fromAddr) || !validateEmailAddress(rawSmtp.fromAddr.trim())) {
+      errors.push({ field: 'smtp.fromAddr', message: 'Invalid SMTP sender email address' });
+    }
+  }
+
+  if (typeof rawEmailApi.fromAddr === 'string' && rawEmailApi.fromAddr.trim()) {
+    if (/[\r\n]/.test(rawEmailApi.fromAddr) || !validateEmailAddress(rawEmailApi.fromAddr.trim())) {
+      errors.push({ field: 'emailApi.fromAddr', message: 'Invalid Email API sender email address' });
+    }
+  }
+
+  const invalidRecipients = [];
+  if (typeof raw.recipients === 'string') {
+    for (const part of raw.recipients.split(/[,;\r\n]+/)) {
+      const trimmed = part.trim();
+      if (trimmed && !validateEmailAddress(trimmed)) {
+        invalidRecipients.push(trimmed);
+      }
+    }
+  } else if (Array.isArray(raw.recipients)) {
+    for (const entry of raw.recipients) {
+      if (typeof entry !== 'string') {
+        invalidRecipients.push(String(entry));
+        continue;
+      }
+      if (/[\r\n]/.test(entry)) {
+        invalidRecipients.push(entry);
+        continue;
+      }
+      const trimmed = entry.trim();
+      if (trimmed && !validateEmailAddress(trimmed)) {
+        invalidRecipients.push(trimmed);
+      }
+    }
+  }
+  if (invalidRecipients.length > 0) {
+    errors.push({
+      field: 'recipients',
+      message: `Invalid recipient email address(es): ${invalidRecipients.join(', ')}`,
+      invalid: invalidRecipients
+    });
+  }
+
+  const invalidChatIds = [];
+  if (typeof rawTelegram.chatIds === 'string') {
+    for (const part of rawTelegram.chatIds.split(/[,;\r\n]+/)) {
+      const trimmed = part.trim();
+      if (trimmed && !validateTelegramChatId(trimmed)) {
+        invalidChatIds.push(trimmed);
+      }
+    }
+  } else if (Array.isArray(rawTelegram.chatIds)) {
+    for (const entry of rawTelegram.chatIds) {
+      if (typeof entry !== 'string') {
+        invalidChatIds.push(String(entry));
+        continue;
+      }
+      if (/[\r\n]/.test(entry)) {
+        invalidChatIds.push(entry);
+        continue;
+      }
+      const trimmed = entry.trim();
+      if (trimmed && !validateTelegramChatId(trimmed)) {
+        invalidChatIds.push(trimmed);
+      }
+    }
+  }
+  if (invalidChatIds.length > 0) {
+    errors.push({
+      field: 'telegram.chatIds',
+      message: `Invalid Telegram chat ID(s): ${invalidChatIds.join(', ')}`,
+      invalid: invalidChatIds
+    });
+  }
+
+  const invalidThresholds = [];
+  if (typeof raw.usageThresholds === 'string' && raw.usageThresholds.trim()) {
+    for (const part of raw.usageThresholds.split(/[,;\r\n\s]+/)) {
+      const cleaned = part.replace(/%$/, '').trim();
+      if (!cleaned) continue;
+      if (!/^\d{1,3}$/.test(cleaned) || Number(cleaned) < 1 || Number(cleaned) > 100) {
+        invalidThresholds.push(part.trim());
+      }
+    }
+  } else if (Array.isArray(raw.usageThresholds)) {
+    for (const entry of raw.usageThresholds) {
+      const cleaned = typeof entry === 'number'
+        ? String(entry)
+        : (typeof entry === 'string' ? entry.replace(/%$/, '').trim() : '');
+      if (!cleaned || !/^\d{1,3}$/.test(cleaned) || Number(cleaned) < 1 || Number(cleaned) > 100) {
+        invalidThresholds.push(String(entry));
+      }
+    }
+  }
+  if (invalidThresholds.length > 0) {
+    errors.push({
+      field: 'usageThresholds',
+      message: `Invalid usage threshold(s) (must be 1-100): ${invalidThresholds.join(', ')}`,
+      invalid: invalidThresholds
+    });
+  } else if (raw.notifyOnThreshold && parseUsageThresholds(raw.usageThresholds, DEFAULT_USAGE_THRESHOLDS).length === 0) {
+    errors.push({
+      field: 'usageThresholds',
+      message: 'At least one usage threshold (1-100) is required when threshold alerts are enabled'
+    });
+  }
+
+  if (raw.timeZone !== undefined && raw.timeZone !== null && raw.timeZone !== '') {
+    if (!validateNotificationTimeZone(raw.timeZone)) {
+      errors.push({
+        field: 'timeZone',
+        message: `Invalid IANA time zone: ${String(raw.timeZone)}`
+      });
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    config: normalizeNotificationConfig(raw)
+  };
+}
+
+function redactNotificationConfig(config, secrets = {}) {
+  const normalized = normalizeNotificationConfig(config);
+  return {
+    ...normalized,
+    secretsConfigured: {
+      smtpPassword: Boolean(secrets?.notifySmtpPassword || secrets?.smtpPassword),
+      emailApiKey: Boolean(secrets?.notifyEmailApiKey || secrets?.emailApiKey),
+      telegramBotToken: Boolean(secrets?.notifyTelegramBotToken || secrets?.telegramBotToken),
+      webhookBearerToken: Boolean(secrets?.notifyWebhookBearerToken || secrets?.webhookBearerToken)
+    }
+  };
+}
+
+function emptyNotificationDocument() {
+  return {
+    version: 1,
+    updatedAt: '',
+    config: normalizeNotificationConfig({})
+  };
+}
+
+function resolveTimestampIso(now) {
+  if (typeof now === 'function') return resolveTimestampIso(now());
+  if (now instanceof Date) {
+    return Number.isNaN(now.getTime()) ? new Date().toISOString() : now.toISOString();
+  }
+  if (typeof now === 'number' && Number.isFinite(now)) {
+    return new Date(now).toISOString();
+  }
+  if (typeof now === 'string' && cleanText(now)) {
+    const parsed = Date.parse(now);
+    if (Number.isFinite(parsed)) return new Date(parsed).toISOString();
+  }
+  return new Date().toISOString();
+}
+
+function notificationDocument(config, { previousUpdatedAt, now, updatedAt: explicitUpdatedAt } = {}) {
+  const explicit = cleanText(explicitUpdatedAt);
+  const previous = cleanText(previousUpdatedAt);
+  let updatedAt = explicit || resolveTimestampIso(now);
+  if (!explicit && previous && updatedAt <= previous) {
+    const bumped = Date.parse(previous) + 1;
+    if (Number.isFinite(bumped)) updatedAt = new Date(bumped).toISOString();
+  }
+  return {
+    version: 1,
+    updatedAt,
+    config: normalizeNotificationConfig(config)
+  };
+}
+
+function isStaleNotificationWrite(currentDoc, baseUpdatedAt) {
+  const storedAt = cleanText(currentDoc?.updatedAt);
+  if (!storedAt) return false;
+  return cleanText(baseUpdatedAt) !== storedAt;
+}
+
+function parseEnvBoolean(value) {
+  if (value === undefined || value === null) return undefined;
+  const raw = String(value).trim().toLowerCase();
+  if (!raw) return undefined;
+  if (raw === '1' || raw === 'true' || raw === 'yes' || raw === 'on') return true;
+  if (raw === '0' || raw === 'false' || raw === 'no' || raw === 'off') return false;
+  return undefined;
+}
+
+function notificationConfigFromEnv(env = {}) {
+  const source = isPlainObject(env) ? env : {};
+  const enabled = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_ENABLED);
+  const notifyOnReset = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_ON_RESET);
+  const notifyOnThreshold = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_ON_THRESHOLD);
+  const notifyOnPreReset = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_ON_PRE_RESET);
+  const notifyOnBurnRate = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_ON_BURN_RATE);
+  const desktopEnabled = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_DESKTOP);
+  const emailEnabled = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_EMAIL);
+  const telegramEnabled = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_TELEGRAM);
+  const webhookEnabled = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_WEBHOOK);
+  const telegramSilent = parseEnvBoolean(source.TOKEN_MONITOR_TELEGRAM_SILENT);
+
+  const config = normalizeNotificationConfig({
+    ...(enabled !== undefined ? { enabled } : {}),
+    ...(source.TOKEN_MONITOR_NOTIFY_TIMEZONE !== undefined ? { timeZone: source.TOKEN_MONITOR_NOTIFY_TIMEZONE } : {}),
+    ...(notifyOnReset !== undefined ? { notifyOnReset } : {}),
+    ...(notifyOnThreshold !== undefined ? { notifyOnThreshold } : {}),
+    ...(source.TOKEN_MONITOR_NOTIFY_THRESHOLDS !== undefined ? { usageThresholds: source.TOKEN_MONITOR_NOTIFY_THRESHOLDS } : {}),
+    ...(notifyOnPreReset !== undefined ? { notifyOnPreReset } : {}),
+    ...(source.TOKEN_MONITOR_NOTIFY_PRE_RESET_MINUTES !== undefined ? { preResetMinutes: source.TOKEN_MONITOR_NOTIFY_PRE_RESET_MINUTES } : {}),
+    ...(source.TOKEN_MONITOR_NOTIFY_PRE_RESET_MIN_REMAINING !== undefined ? { preResetMinRemainingPercent: source.TOKEN_MONITOR_NOTIFY_PRE_RESET_MIN_REMAINING } : {}),
+    ...(notifyOnBurnRate !== undefined ? { notifyOnBurnRate } : {}),
+    ...(source.TOKEN_MONITOR_NOTIFY_BURN_RATE_LEAD_MINUTES !== undefined ? { burnRateLeadMinutes: source.TOKEN_MONITOR_NOTIFY_BURN_RATE_LEAD_MINUTES } : {}),
+    ...(desktopEnabled !== undefined ? { desktopEnabled } : {}),
+    ...(emailEnabled !== undefined ? { emailEnabled } : {}),
+    ...(telegramEnabled !== undefined ? { telegramEnabled } : {}),
+    ...(webhookEnabled !== undefined ? { webhookEnabled } : {}),
+    emailTransport: source.TOKEN_MONITOR_NOTIFY_EMAIL_TRANSPORT,
+    mutedProviders: source.TOKEN_MONITOR_NOTIFY_MUTED_PROVIDERS,
+    recipients: source.TOKEN_MONITOR_NOTIFY_RECIPIENTS,
+    smtp: {
+      host: source.TOKEN_MONITOR_SMTP_HOST,
+      port: source.TOKEN_MONITOR_SMTP_PORT,
+      protocol: source.TOKEN_MONITOR_SMTP_PROTOCOL,
+      username: source.TOKEN_MONITOR_SMTP_USERNAME,
+      fromAddr: source.TOKEN_MONITOR_SMTP_FROM_ADDR,
+      fromName: source.TOKEN_MONITOR_SMTP_FROM_NAME,
+      deliveryMode: source.TOKEN_MONITOR_SMTP_DELIVERY_MODE
+    },
+    emailApi: {
+      provider: source.TOKEN_MONITOR_EMAIL_API_PROVIDER,
+      url: source.TOKEN_MONITOR_EMAIL_API_URL,
+      fromAddr: source.TOKEN_MONITOR_EMAIL_API_FROM_ADDR,
+      fromName: source.TOKEN_MONITOR_EMAIL_API_FROM_NAME,
+      deliveryMode: source.TOKEN_MONITOR_EMAIL_API_DELIVERY_MODE
+    },
+    telegram: {
+      chatIds: source.TOKEN_MONITOR_TELEGRAM_CHAT_IDS,
+      ...(telegramSilent !== undefined ? { disableNotification: telegramSilent } : {})
+    },
+    webhook: {
+      url: source.TOKEN_MONITOR_WEBHOOK_URL,
+      timeoutSeconds: source.TOKEN_MONITOR_WEBHOOK_TIMEOUT_SECONDS,
+      retries: source.TOKEN_MONITOR_WEBHOOK_RETRIES
+    }
+  });
+
+  const secrets = {
+    notifySmtpPassword: typeof source.TOKEN_MONITOR_SMTP_PASSWORD === 'string'
+      ? source.TOKEN_MONITOR_SMTP_PASSWORD
+      : '',
+    notifyEmailApiKey: typeof source.TOKEN_MONITOR_EMAIL_API_KEY === 'string'
+      ? source.TOKEN_MONITOR_EMAIL_API_KEY.trim()
+      : '',
+    notifyTelegramBotToken: typeof source.TOKEN_MONITOR_TELEGRAM_BOT_TOKEN === 'string'
+      ? source.TOKEN_MONITOR_TELEGRAM_BOT_TOKEN.trim()
+      : '',
+    notifyWebhookBearerToken: typeof source.TOKEN_MONITOR_WEBHOOK_BEARER_TOKEN === 'string'
+      ? source.TOKEN_MONITOR_WEBHOOK_BEARER_TOKEN.trim()
+      : ''
+  };
+
+  return { config, secrets };
+}
+
+module.exports = {
+  DEFAULT_BURN_RATE_LEAD_MINUTES,
+  DEFAULT_NOTIFICATION_CONFIG,
+  DEFAULT_PRE_RESET_MIN_REMAINING_PERCENT,
+  DEFAULT_PRE_RESET_MINUTES,
+  DEFAULT_USAGE_THRESHOLDS,
+  NOTIFICATION_CREDENTIAL_PATHS,
+  detectorOptionsFromConfig,
+  emptyNotificationDocument,
+  hasActiveAlertTriggers,
+  isStaleNotificationWrite,
+  normalizeNotificationConfig,
+  notificationConfigFromEnv,
+  notificationDocument,
+  parseRecipients,
+  parseTelegramChatIds,
+  parseUsageThresholds,
+  redactNotificationConfig,
+  validateEmailAddress,
+  validateNotificationConfigInput,
+  validateNotificationTimeZone,
+  validateTelegramBotToken,
+  validateTelegramChatId,
+  validateWebhookUrl
+};
