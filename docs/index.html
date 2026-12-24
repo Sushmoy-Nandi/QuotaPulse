@@ -1136,7 +1136,7 @@
         <img class="brand-mark" src="assets/quotapulse-logo.png" alt="QuotaPulse logo" width="28" height="28" />
         <span class="brand-name">QuotaPulse</span>
         <span class="pulse-dot" aria-hidden="true"></span>
-        <span class="brand-version mono">v0.66.1</span>
+        <span class="brand-version mono">v0.67.0</span>
       </a>
 
       <nav class="nav-links" aria-label="Primary">
@@ -1160,7 +1160,7 @@
           <svg id="themeIconSun" class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg>
           <svg id="themeIconMoon" class="icon" viewBox="0 0 24 24" aria-hidden="true" style="display:none;"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></svg>
         </button>
-        <a id="navDownloadBtn" class="btn btn-primary btn-sm" href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.66.1">Download</a>
+        <a id="navDownloadBtn" class="btn btn-primary btn-sm" href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.67.0">Download</a>
         <button id="mobileMenuBtn" class="icon-btn mobile-menu-btn" type="button" aria-expanded="false" aria-controls="mobileMenu" aria-label="Toggle navigation menu">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
         </button>
@@ -1192,14 +1192,14 @@
               Monitor 40+ AI coding tools locally with zero prompt uploads. Receive alerts in Telegram, Discord, Slack, or Email before rate limits interrupt work, and sync every machine through your own free Cloudflare Worker.
             </p>
             <div class="hero-actions">
-              <a id="heroDownloadBtn" class="btn btn-primary" href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.1/QuotaPulse-Setup-0.66.1.exe">
+              <a id="heroDownloadBtn" class="btn btn-primary" href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.67.0/QuotaPulse-Setup-0.67.0.exe">
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
                 <span id="heroDownloadLabel">Download for Windows</span>
               </a>
               <a class="btn btn-secondary" href="#agent-setup">Setup with AI agent</a>
             </div>
             <div class="hero-meta mono">
-              <span>v0.66.1</span>
+              <span>v0.67.0</span>
               <span>&middot;</span>
               <span>MIT open source</span>
               <span>&middot;</span>
@@ -1322,7 +1322,7 @@
 First, ask me one quick question to pick my setup mode:
 1. Desktop App only (fastest — download installer or run locally)
 2. Desktop App + Alerts (Telegram, Discord, Slack, Email, or Desktop notifications)
-3. Full 24/7 Cloud Setup (Desktop App + free Cloudflare Worker Hub + 24/7 alerts when PC is off + interactive Telegram bot with 1-tap inline buttons /status /today /next /mute + Mobile Web Dashboard PWA)
+3. Full 24/7 Cloud Setup (Desktop App + free Cloudflare Worker Hub + 24/7 alerts when PC is off + interactive Telegram bot with 1-tap inline buttons /status /plan /today /next /mute + Mobile Web Dashboard PWA)
 
 Then execute my chosen mode step by step:
 - Detect my OS (Windows/macOS/Linux) and check whether I want the pre-built release from https://github.com/Sushmoy-Nandi/QuotaPulse/releases/latest or to clone and run from source (requires Node.js >= 22.15.0: `git clone https://github.com/Sushmoy-Nandi/QuotaPulse.git && cd QuotaPulse && npm install && npm start`).
@@ -1382,6 +1382,7 @@ Then execute my chosen mode step by step:
             <div class="bot-sample" aria-label="Telegram bot commands">
               <div class="bot-commands">
                 <span class="cmd-token">/status</span>
+                <span class="cmd-token">/plan</span>
                 <span class="cmd-token">/today</span>
                 <span class="cmd-token">/next</span>
                 <span class="cmd-token">/mute claude 2h</span>
@@ -1395,8 +1396,8 @@ Then execute my chosen mode step by step:
           <article class="cap-item">
             <span class="cap-index mono">01</span>
             <div>
-              <h3>24-hour reset timeline &amp; weekly insights</h3>
-              <p>See every upcoming quota reset across the next 24 hours, estimate USD saved from prompt caching, and track your peak coding hours without exporting data.</p>
+              <h3>Zero-downtime shift planner &amp; reset timeline</h3>
+              <p>Map multi-account rotation shifts across 8h–24h windows so you never stall on cooldowns, inspect upcoming resets, estimate cache USD savings, and track peak coding hours.</p>
             </div>
           </article>
           <article class="cap-item">
@@ -1437,11 +1438,11 @@ Then execute my chosen mode step by step:
           <div class="terminal-card" aria-label="QuotaPulse CLI terminal readout">
             <div class="terminal-head mono">
               <span>quotapulse — status</span>
-              <span>v0.66.1</span>
+              <span>v0.67.0</span>
             </div>
             <div class="terminal-body">
               <div><span class="t-dim">$</span> quotapulse status</div>
-              <div><span class="t-acc">QuotaPulse</span> <span class="t-dim">v0.66.1 (local-cache)</span></div>
+              <div><span class="t-acc">QuotaPulse</span> <span class="t-dim">v0.67.0 (local-cache)</span></div>
               <div>Today: <span class="t-blue">72.42M</span> &middot; <span class="t-ok">$30.76</span> &nbsp;&nbsp;Month: <span class="t-blue">1.07B</span> &middot; <span class="t-ok">$491.10</span></div>
               <div style="margin-top:12px;">Live AI Quotas</div>
               <div>&nbsp;&nbsp;<span class="t-ok">██████░░░░ 55.5%</span> <span class="t-dim">used</span> (44.5% left) &nbsp;Antigravity — Gemini 5-hour <span class="t-ok">[best]</span></div>
@@ -1479,7 +1480,7 @@ npx wrangler secret put TOKEN_MONITOR_TELEGRAM_BOT_TOKEN</pre>
       <div class="wrap">
         <div class="section-header">
           <div>
-            <p class="section-eyebrow mono">Release v0.66.1</p>
+            <p class="section-eyebrow mono">Release v0.67.0</p>
             <h2 class="section-title">Installers and checksums</h2>
             <p class="section-lead">
               Pre-built desktop binaries published via GitHub Actions with SHA-512 updater feeds and an immutable release manifest.
@@ -1500,41 +1501,41 @@ npx wrangler secret put TOKEN_MONITOR_TELEGRAM_BOT_TOKEN</pre>
             <tbody>
               <tr>
                 <td class="td-platform">Windows Installer (x64)</td>
-                <td class="td-file mono">QuotaPulse-Setup-0.66.1.exe</td>
+                <td class="td-file mono">QuotaPulse-Setup-0.67.0.exe</td>
                 <td class="td-note">NSIS installer with Start at login &amp; in-app updates</td>
-                <td class="td-action"><a class="dl-link" href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.1/QuotaPulse-Setup-0.66.1.exe">Download</a></td>
+                <td class="td-action"><a class="dl-link" href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.67.0/QuotaPulse-Setup-0.67.0.exe">Download</a></td>
               </tr>
               <tr>
                 <td class="td-platform">Windows Portable (x64)</td>
-                <td class="td-file mono">QuotaPulse-0.66.1.exe</td>
+                <td class="td-file mono">QuotaPulse-0.67.0.exe</td>
                 <td class="td-note">Single-file executable, no installation required</td>
-                <td class="td-action"><a class="dl-link" href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.1/QuotaPulse-0.66.1.exe">Download</a></td>
+                <td class="td-action"><a class="dl-link" href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.67.0/QuotaPulse-0.67.0.exe">Download</a></td>
               </tr>
               <tr>
                 <td class="td-platform">macOS Apple Silicon (arm64)</td>
-                <td class="td-file mono">QuotaPulse-0.66.1-arm64.dmg</td>
+                <td class="td-file mono">QuotaPulse-0.67.0-arm64.dmg</td>
                 <td class="td-note">macOS 12+ with in-app updates</td>
-                <td class="td-action"><a class="dl-link" href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.1/QuotaPulse-0.66.1-arm64.dmg">Download</a></td>
+                <td class="td-action"><a class="dl-link" href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.67.0/QuotaPulse-0.67.0-arm64.dmg">Download</a></td>
               </tr>
               <tr>
                 <td class="td-platform">macOS Intel (x64)</td>
-                <td class="td-file mono">QuotaPulse-0.66.1-x64.dmg</td>
+                <td class="td-file mono">QuotaPulse-0.67.0-x64.dmg</td>
                 <td class="td-note">macOS 12+ with in-app updates</td>
-                <td class="td-action"><a class="dl-link" href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.1/QuotaPulse-0.66.1-x64.dmg">Download</a></td>
+                <td class="td-action"><a class="dl-link" href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.67.0/QuotaPulse-0.67.0-x64.dmg">Download</a></td>
               </tr>
               <tr>
                 <td class="td-platform">Linux (x64)</td>
-                <td class="td-file mono">QuotaPulse-0.66.1.AppImage</td>
+                <td class="td-file mono">QuotaPulse-0.67.0.AppImage</td>
                 <td class="td-note">Portable AppImage with automatic update feed</td>
-                <td class="td-action"><a class="dl-link" href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.1/QuotaPulse-0.66.1.AppImage">Download</a></td>
+                <td class="td-action"><a class="dl-link" href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.67.0/QuotaPulse-0.67.0.AppImage">Download</a></td>
               </tr>
             </tbody>
           </table>
         </div>
 
         <div class="checksum-note">
-          <span>Verify integrity against <a class="mono" href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.1/SHA256SUMS.txt">SHA256SUMS.txt</a></span>
-          <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.66.1" target="_blank" rel="noopener noreferrer">View full release notes on GitHub</a>
+          <span>Verify integrity against <a class="mono" href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.67.0/SHA256SUMS.txt">SHA256SUMS.txt</a></span>
+          <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.67.0" target="_blank" rel="noopener noreferrer">View full release notes on GitHub</a>
         </div>
 
         <div class="star-banner">
@@ -1574,7 +1575,7 @@ npx wrangler secret put TOKEN_MONITOR_TELEGRAM_BOT_TOKEN</pre>
     (function () {
       'use strict';
 
-      var VERSION = '0.66.1';
+      var VERSION = '0.67.0';
       var BASE = 'https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v' + VERSION + '/';
       var DOWNLOADS = {
         win: { label: 'Download for Windows', url: BASE + 'QuotaPulse-Setup-' + VERSION + '.exe' },

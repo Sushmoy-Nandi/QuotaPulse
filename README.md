@@ -4,7 +4,7 @@
   <p><strong>Live AI token, cost &amp; quota monitor with rich Telegram, Discord, Slack, Email &amp; Desktop alerts, interactive bot commands, and a 24/7 Mobile PWA.</strong></p>
 
   <p>
-    <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.66.1"><img src="https://img.shields.io/github/v/release/Sushmoy-Nandi/QuotaPulse?style=flat-square&color=e07a5f" alt="Latest release" /></a>
+    <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.67.0"><img src="https://img.shields.io/github/v/release/Sushmoy-Nandi/QuotaPulse?style=flat-square&color=e07a5f" alt="Latest release" /></a>
     <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Sushmoy-Nandi/QuotaPulse/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
     <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases"><img src="https://img.shields.io/github/downloads/Sushmoy-Nandi/QuotaPulse/total?style=flat-square&color=15803d" alt="Downloads" /></a>
     <img src="https://img.shields.io/badge/Windows-10%2B-1d6fa5?style=flat-square" alt="Windows 10+" />
@@ -44,7 +44,7 @@ Help me set up QuotaPulse (https://github.com/Sushmoy-Nandi/QuotaPulse) on my ma
 First, ask me one quick question to pick my setup mode:
 1. Desktop App only (fastest — download installer or run locally)
 2. Desktop App + Alerts (Telegram, Discord, Slack, Email, or Desktop notifications)
-3. Full 24/7 Cloud Setup (Desktop App + free Cloudflare Worker Hub + 24/7 alerts when PC is off + interactive Telegram bot /status /today /next /mute + Mobile Web Dashboard PWA)
+3. Full 24/7 Cloud Setup (Desktop App + free Cloudflare Worker Hub + 24/7 alerts when PC is off + interactive Telegram bot /status /plan /today /next /mute + Mobile Web Dashboard PWA)
 
 Then execute my chosen mode step by step:
 - Detect my OS (Windows/macOS/Linux) and check whether I want the pre-built release from https://github.com/Sushmoy-Nandi/QuotaPulse/releases/latest or to clone and run from source (requires Node.js >= 22.15.0: `git clone https://github.com/Sushmoy-Nandi/QuotaPulse.git && cd QuotaPulse && npm install && npm start`).
@@ -64,15 +64,15 @@ Then execute my chosen mode step by step:
 
 ## Download & Install
 
-Pre-built installers for **Windows**, **macOS**, and **Linux** are available on **[QuotaPulse v0.66.1](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.66.1)** (see all builds on the [Releases page](https://github.com/Sushmoy-Nandi/QuotaPulse/releases)):
+Pre-built installers for **Windows**, **macOS**, and **Linux** are available on **[QuotaPulse v0.67.0](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.67.0)** (see all builds on the [Releases page](https://github.com/Sushmoy-Nandi/QuotaPulse/releases)):
 
-| Platform | Direct Download (`v0.66.1`) | Notes |
+| Platform | Direct Download (`v0.67.0`) | Notes |
 |---|---|---|
-| **Windows Installer (x64)** | [QuotaPulse-Setup-0.66.1.exe](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.1/QuotaPulse-Setup-0.66.1.exe) | NSIS Installer (supports **Start at login** & **in-app auto-updates**) |
-| **Windows Portable (x64)** | [QuotaPulse-0.66.1.exe](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.1/QuotaPulse-0.66.1.exe) | Zero-install single executable |
-| **macOS Apple Silicon (`arm64`)** | [QuotaPulse-0.66.1-arm64.dmg](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.1/QuotaPulse-0.66.1-arm64.dmg) &middot; [ZIP](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.1/QuotaPulse-0.66.1-arm64.zip) | macOS 12+ (`arm64`) with in-app updates |
-| **macOS Intel (`x64`)** | [QuotaPulse-0.66.1-x64.dmg](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.1/QuotaPulse-0.66.1-x64.dmg) &middot; [ZIP](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.1/QuotaPulse-0.66.1-x64.zip) | macOS 12+ (`x64`) with in-app updates |
-| **Linux (`x64`)** | [QuotaPulse-0.66.1.AppImage](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.1/QuotaPulse-0.66.1.AppImage) | `chmod +x QuotaPulse-0.66.1.AppImage` to run |
+| **Windows Installer (x64)** | [QuotaPulse-Setup-0.67.0.exe](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.67.0/QuotaPulse-Setup-0.67.0.exe) | NSIS Installer (supports **Start at login** & **in-app auto-updates**) |
+| **Windows Portable (x64)** | [QuotaPulse-0.67.0.exe](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.67.0/QuotaPulse-0.67.0.exe) | Zero-install single executable |
+| **macOS Apple Silicon (`arm64`)** | [QuotaPulse-0.67.0-arm64.dmg](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.67.0/QuotaPulse-0.67.0-arm64.dmg) &middot; [ZIP](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.67.0/QuotaPulse-0.67.0-arm64.zip) | macOS 12+ (`arm64`) with in-app updates |
+| **macOS Intel (`x64`)** | [QuotaPulse-0.67.0-x64.dmg](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.67.0/QuotaPulse-0.67.0-x64.dmg) &middot; [ZIP](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.67.0/QuotaPulse-0.67.0-x64.zip) | macOS 12+ (`x64`) with in-app updates |
+| **Linux (`x64`)** | [QuotaPulse-0.67.0.AppImage](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.67.0/QuotaPulse-0.67.0.AppImage) | `chmod +x QuotaPulse-0.67.0.AppImage` to run |
 
 - **Direct In-App Updates:** Once installed (Windows Setup, macOS, or Linux AppImage), future releases can be checked, downloaded, and installed directly from **Settings → General → App Updates** or the footer update pill.
 - **Unsigned community builds:**
@@ -147,6 +147,7 @@ npx wrangler secret put TOKEN_MONITOR_TELEGRAM_BOT_TOKEN
 | Telegram Command | What It Does |
 |---|---|
 | `/status` | Live quota bars, remaining %, reset times & ⭐ Best Available account per provider |
+| `/plan` | Zero-downtime multi-account Shift Map across your active providers & reset windows |
 | `/today` | Today's & this month's token usage, USD cost, top tools & top models |
 | `/next` | Sorted countdown list of upcoming quota resets in your time zone |
 | `/mute <provider> [2h]` | Temporarily silence alerts for a provider (e.g., `/mute claude 2h`, `/mute codex 30m`) |
@@ -221,7 +222,7 @@ QuotaPulse ships with a quiet **Studio Graphite** dark theme, a monochrome **Obs
   - **Quiet Hours (DND):** Suppress or deliver alerts silently during your sleep window.
   - **Daily / Weekly Digest:** Scheduled usage & cost summary plus one-click **Send summary now**.
   - **Budget Alerts:** Daily and monthly USD caps with configurable warning percentages.
-- **Channels:** **Telegram** (with interactive `/status`, `/today`, `/next`, `/mute`, `/unmute` bot commands), **Discord & Slack** (auto-detected rich embeds), **Email** (SMTP or Resend/HTTP Email API), **Custom Webhooks**, and **Native Desktop Alerts**.
+- **Channels:** **Telegram** (with interactive `/status`, `/plan`, `/today`, `/next`, `/mute`, `/unmute` bot commands), **Discord & Slack** (auto-detected rich embeds), **Email** (SMTP or Resend/HTTP Email API), **Custom Webhooks**, and **Native Desktop Alerts**.
 - **Alert History Log:** Inspect the last 50 delivered alerts right inside Settings.
 
 ### Live Token, Cost & AI Tool Limits
@@ -231,7 +232,8 @@ QuotaPulse ships with a quiet **Studio Graphite** dark theme, a monochrome **Obs
 - **Live token speed & breakdowns:** Optional live `tok/s` or `TPM` readout, per-session prompt breakdown, cache hit-rate analytics, and USD/TWD/HKD/CNY currency conversion.
 - **Edge Dock & Floating Bubble:** Slim auto-hiding screen-edge quota rail or collapsible desktop bubble with customizable items.
 - **Full Bangla (`বাংলা`) & 6-Language UI:** Switch seamlessly between English, Bangla, Traditional Chinese, Simplified Chinese, Korean, and Japanese.
-- **Terminal CLI & Global Hotkey:** Press **`Ctrl+Shift+Q`** from any IDE to pop QuotaPulse open/closed, or run `quotapulse status`, `quotapulse next`, `quotapulse today`, `quotapulse status --compact`, or `--json` in your terminal / tmux / status bar.
+- **Terminal CLI & Global Hotkey:** Press **`Ctrl+Shift+Q`** from any IDE to pop QuotaPulse open/closed, or run `quotapulse status`, `quotapulse plan`, `quotapulse next`, `quotapulse today`, `quotapulse status --compact`, or `--json` in your terminal / tmux / status bar.
+- **Zero-Downtime Rotation Planner (Shift Map):** Plans an optimal multi-account rotation (`8h` / `12h` / `24h` horizon, `Light` / `Balanced` / `Heavy` intensity) across Desktop Dashboard, Compact Widget Limits tab, Mobile PWA, Telegram `/plan`, and CLI `quotapulse plan`.
 - **Next 24h Reset Timeline & Weekly Insights:** Visual 24-hour reset schedule, estimated USD saved via prompt caching, top 7-day tools/models, and a 24-hour Peak Coding Hours sparkline inside both Desktop Dashboard and Mobile PWA v2 (with English / বাংলা toggle and remote Mute / Quiet Hours / Digest controls).
 - **Local-first & private:** Credentials stay in the main-process OS credential store; raw conversation transcripts never leave your machine.
 
@@ -281,8 +283,8 @@ npm run verify      # Run lint + tests
 Pushing a version tag automatically builds **Windows (`.exe` Setup & Portable)**, **macOS (`arm64` & `x64` `.dmg`/`.zip`)**, and **Linux (`.AppImage`)** along with `latest.yml`, `latest-mac.yml`, and `latest-linux.yml` auto-update metadata via GitHub Actions (`.github/workflows/release.yml`):
 
 ```bash
-git tag v0.66.1
-git push origin v0.66.1
+git tag v0.67.0
+git push origin v0.67.0
 ```
 
 You can also trigger a release anytime from **Actions → Release → Run workflow**.
