@@ -221,19 +221,92 @@
       gap: 12px;
     }
 
-    .nav-text-link {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      height: 36px;
-      padding: 0 8px;
-      font-size: 14px;
-      color: var(--text-secondary);
-      border-radius: var(--radius-sm);
-      transition: color 150ms var(--ease);
+    .icon-fill {
+      width: 16px;
+      height: 16px;
+      flex: 0 0 16px;
+      fill: currentColor;
     }
 
-    .nav-text-link:hover { color: var(--text); }
+    .gh-star-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background-color: var(--surface);
+      color: var(--text-secondary);
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1;
+      white-space: nowrap;
+      transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease), transform 120ms var(--ease);
+    }
+
+    .gh-star-btn:hover {
+      background-color: var(--surface-raised);
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    .gh-star-btn:active { transform: scale(0.98); }
+
+    .gh-star-btn .star-outline {
+      width: 14px;
+      height: 14px;
+      flex: 0 0 14px;
+      stroke: var(--accent);
+      stroke-width: 1.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+    }
+
+    .gh-star-count {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding-left: 8px;
+      border-left: 1px solid var(--border);
+      color: var(--text);
+      font-size: 12px;
+      line-height: 1;
+    }
+
+    .gh-star-count[hidden] { display: none; }
+
+    .star-banner {
+      margin-top: 48px;
+      padding: 20px 24px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background-color: var(--surface);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      box-shadow: var(--shadow-surface);
+    }
+
+    .star-banner-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .star-banner-copy strong {
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .star-banner-copy span {
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
 
     .icon-btn {
       display: inline-flex;
@@ -1017,8 +1090,8 @@
       *, *::before, *::after { transition-duration: 0.01ms !important; }
     }
 
-    @media (max-width: 1040px) {
-      .nav-links, .nav-text-link { display: none; }
+    @media (max-width: 1080px) {
+      .nav-links, .nav-gh-desktop { display: none; }
       .mobile-menu-btn { display: inline-flex; }
     }
 
@@ -1075,9 +1148,13 @@
       </nav>
 
       <div class="nav-actions">
-        <a class="nav-text-link" href="https://github.com/Sushmoy-Nandi/QuotaPulse" target="_blank" rel="noopener noreferrer">
-          <span>GitHub</span>
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10" /></svg>
+        <a class="gh-star-btn nav-gh-desktop" href="https://github.com/Sushmoy-Nandi/QuotaPulse" target="_blank" rel="noopener noreferrer" aria-label="Star QuotaPulse on GitHub">
+          <svg class="icon-fill" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" /></svg>
+          <span>Star on GitHub</span>
+          <span class="gh-star-count mono" data-gh-stars hidden>
+            <svg class="star-outline" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg>
+            <span data-gh-stars-value></span>
+          </span>
         </a>
         <button id="themeToggleBtn" class="icon-btn" type="button" aria-label="Switch to Porcelain Light" title="Switch to Porcelain Light">
           <svg id="themeIconSun" class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg>
@@ -1097,7 +1174,10 @@
         <a href="#capabilities">Capabilities</a>
         <a href="#cli-cloud">CLI &amp; Hub</a>
         <a href="#downloads">Downloads</a>
-        <a href="https://github.com/Sushmoy-Nandi/QuotaPulse" target="_blank" rel="noopener noreferrer">GitHub repository</a>
+        <a href="https://github.com/Sushmoy-Nandi/QuotaPulse" target="_blank" rel="noopener noreferrer" style="gap:8px;">
+          <svg class="icon-fill" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" /></svg>
+          <span>Star on GitHub</span>
+        </a>
       </div>
     </div>
   </header>
@@ -1456,6 +1536,21 @@ npx wrangler secret put TOKEN_MONITOR_TELEGRAM_BOT_TOKEN</pre>
           <span>Verify integrity against <a class="mono" href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.1/SHA256SUMS.txt">SHA256SUMS.txt</a></span>
           <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.66.1" target="_blank" rel="noopener noreferrer">View full release notes on GitHub</a>
         </div>
+
+        <div class="star-banner">
+          <div class="star-banner-copy">
+            <strong>Built in the open under the MIT license</strong>
+            <span>If QuotaPulse helps you stay ahead of AI rate limits, consider starring the repository on GitHub.</span>
+          </div>
+          <a class="gh-star-btn" href="https://github.com/Sushmoy-Nandi/QuotaPulse" target="_blank" rel="noopener noreferrer">
+            <svg class="icon-fill" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" /></svg>
+            <span>Star on GitHub</span>
+            <span class="gh-star-count mono" data-gh-stars hidden>
+              <svg class="star-outline" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg>
+              <span data-gh-stars-value></span>
+            </span>
+          </a>
+        </div>
       </div>
     </section>
   </main>
@@ -1604,6 +1699,26 @@ npx wrangler secret put TOKEN_MONITOR_TELEGRAM_BOT_TOKEN</pre>
 
       wireCopy('copyPromptBtn', 'agentPromptText', 'copyFeedback');
       wireCopy('copyWorkerBtn', 'workerCmdText', 'copyWorkerFeedback');
+
+      if (typeof fetch === 'function') {
+        fetch('https://api.github.com/repos/Sushmoy-Nandi/QuotaPulse', {
+          credentials: 'omit',
+          headers: { accept: 'application/vnd.github+json' }
+        })
+          .then(function (res) { return res.ok ? res.json() : null; })
+          .then(function (repo) {
+            var count = repo && typeof repo.stargazers_count === 'number' ? repo.stargazers_count : 0;
+            if (count <= 0) return;
+            var formatted = count >= 1000 ? (count / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(count);
+            var badges = document.querySelectorAll('[data-gh-stars]');
+            for (var k = 0; k < badges.length; k += 1) {
+              var val = badges[k].querySelector('[data-gh-stars-value]');
+              if (val) val.textContent = formatted;
+              badges[k].hidden = false;
+            }
+          })
+          .catch(function () {});
+      }
     })();
   </script>
 </body>
