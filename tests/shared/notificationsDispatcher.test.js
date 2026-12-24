@@ -668,10 +668,12 @@ test('dispatcher routes Telegram reset alerts, supports testTelegram, and valida
   assert.deepEqual(res.deliveredCycleKeys, [event.cycleKey]);
   assert.equal(res.results[0].channels.telegram.ok, true);
   assert.equal(requests.length, 2);
-  assert.equal(requests[0].url, `https://api.telegram.org/bot${botToken}/sendMessage`);
+  assert.equal(requests[0].url, `https://api.telegram.org/bot${botToken}/sendPhoto`);
   assert.equal(requests[0].body.chat_id, '123456789');
   assert.equal(requests[0].body.disable_notification, true);
-  assert.match(requests[0].body.text, /Gemini 5-hour/);
+  assert.equal(requests[0].body.parse_mode, 'HTML');
+  assert.match(requests[0].body.photo, /notification-banners\/antigravity-green\.jpg$/);
+  assert.match(requests[0].body.caption, /Gemini 5-hour/);
 
   const testRes = await dispatcher.testTelegram({ chatIds: '@alerts_chan', runtimeLabel: 'Token Monitor' });
   assert.equal(testRes.ok, true);
@@ -876,5 +878,239 @@ test('timeZone config validates IANA zones and formats human-readable timestamps
   });
   await dispatcher.dispatchEvents([event]);
   assert.equal(sent.length, 1);
-  assert.match(sent[0].text, /Next reset: Dec 24, 3:17 AM \(GMT\+6\)/);
+  assert.match(sent[0].caption, /<b>Next reset:<\/b> Dec 24, 3:17 AM \(GMT\+6\)/);
+  assert.match(sent[0].photo, /notification-banners\/antigravity-yellow\.jpg$/);
+});
+
+test('rich notifications support Bangla/multi-language copy, customizable status colors, HTML escaping, logo toggle, Telegram photo fallback, and HTML email/SMTP MIME', async () => {
+  const { createSmtpSender } = require('../../src/shared/notifications/smtp');
+
+  const envRich = notificationConfigFromEnv({
+    TOKEN_MONITOR_NOTIFY_LANGUAGE: 'bn',
+    TOKEN_MONITOR_NOTIFY_INCLUDE_LOGO: '0',
+    TOKEN_MONITOR_NOTIFY_COLOR_RESET: 'blue',
+    TOKEN_MONITOR_NOTIFY_COLOR_WARNING: 'orange',
+    TOKEN_MONITOR_NOTIFY_COLOR_EXHAUSTED: 'purple'
+  });
+  assert.equal(envRich.config.language, 'bn');
+  assert.equal(envRich.config.includeLogo, false);
+  assert.deepEqual(envRich.config.statusColors, {
+    reset: 'blue',
+    warning: 'orange',
+    exhausted: 'purple'
+  });
+
+  const badValidation = validateNotificationConfigInput({
+    enabled: true,
+    language: 'klingon',
+    statusColors: { reset: 'neon', warning: 'yellow', exhausted: 'red' }
+  });
+  assert.equal(badValidation.ok, false);
+  assert.ok(badValidation.errors.some((entry) => entry.field === 'language'));
+  assert.ok(badValidation.errors.some((entry) => entry.field === 'statusColors.reset'));
+
+  const resetEvent = buildResetEvent({
+    event: 'reset',
+    provider: 'codex',
+    accountEmail: 'dev@example.com',
+    accountName: 'Team <Alpha> & Co',
+    accountLabel: 'Plus',
+    windowKind: 'session',
+    windowLabel: 'Session',
+    previousUsedPercent: 90,
+    currentUsedPercent: 0,
+    resetsAt: '2026-12-24T12:00:00.000Z'
+  });
+
+  const bnTg = formatResetTelegramMessage(resetEvent, {
+    timeZone: 'Asia/Dhaka',
+    language: 'bn',
+    includeLogo: true,
+    statusColors: { reset: 'green', warning: 'yellow', exhausted: 'red' }
+  });
+  assert.equal(bnTg.language, 'bn');
+  assert.equal(bnTg.severity, 'reset');
+  assert.equal(bnTg.colorKey, 'green');
+  assert.match(bnTg.photoUrl, /notification-banners\/codex-green\.jpg$/);
+  assert.match(bnTg.html, /🟢 <b>Codex \(dev@example\.com\) — Session কোটা রিসেট হয়েছে!<\/b>/);
+  assert.match(bnTg.html, /Team &lt;Alpha&gt; &amp; Co/);
+  assert.match(bnTg.html, /<code>░░░░░░░░░░ 0%<\/code>/);
+
+  const warningEvent = buildResetEvent({
+    event: 'threshold',
+    provider: 'antigravity',
+    accountEmail: 'user@gmail.com',
+    windowKind: 'session',
+    windowLabel: 'Gemini 5-hour',
+    currentUsedPercent: 82,
+    thresholdPercent: 80
+  });
+  const warnTg = formatResetTelegramMessage(warningEvent, {
+    language: 'bn',
+    statusColors: { reset: 'green', warning: 'yellow', exhausted: 'red' }
+  });
+  assert.equal(warnTg.severity, 'warning');
+  assert.match(warnTg.photoUrl, /notification-banners\/antigravity-yellow\.jpg$/);
+  assert.match(warnTg.html, /🟡/);
+  assert.match(warnTg.html, /<code>████████░░ 82%<\/code>/);
+
+  const exhaustedEvent = buildResetEvent({
+    event: 'threshold',
+    provider: 'codex',
+    windowKind: 'session',
+    windowLabel: 'Session',
+    currentUsedPercent: 100,
+    thresholdPercent: 100
+  });
+  const redEmail = formatResetEmail(exhaustedEvent, {
+    language: 'bn',
+    includeLogo: true,
+    statusColors: { reset: 'green', warning: 'yellow', exhausted: 'red' }
+  });
+  assert.match(redEmail.subject, /🔴/);
+  assert.match(redEmail.subject, /কোটা শেষ হয়ে গেছে/);
+  assert.match(redEmail.html, /#ef4444/);
+  assert.match(redEmail.html, /notification-icons\/codex\.png/);
+  assert.match(redEmail.html, /width:100%/);
+
+  const wh = formatResetWebhookPayload(exhaustedEvent, {
+    language: 'bn',
+    statusColors: { reset: 'green', warning: 'yellow', exhausted: 'red' }
+  });
+  assert.equal(wh.severity, 'exhausted');
+  assert.equal(wh.statusColor, 'red');
+  assert.equal(wh.accentColor, '#ef4444');
+  assert.equal(wh.accentColorInt, 0xef4444);
+  assert.equal(wh.statusEmoji, '🔴');
+  assert.equal(wh.language, 'bn');
+  assert.match(wh.providerIconUrl, /notification-icons\/codex\.png$/);
+
+  // includeLogo: false skips sendPhoto and posts straight to sendMessage
+  const botToken = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw';
+  const noLogoCalls = [];
+  const noLogoDispatcher = createNotificationDispatcher({
+    config: {
+      enabled: true,
+      includeLogo: false,
+      language: 'bn',
+      desktopEnabled: false,
+      telegramEnabled: true,
+      telegram: { chatIds: ['123456789'] }
+    },
+    secrets: { notifyTelegramBotToken: botToken },
+    fetch: async (url, init) => {
+      noLogoCalls.push({ url: String(url), body: JSON.parse(init.body) });
+      return { ok: true, status: 200, async text() { return '{"ok":true}'; } };
+    }
+  });
+  await noLogoDispatcher.dispatchEvents([resetEvent]);
+  assert.equal(noLogoCalls.length, 1);
+  assert.equal(noLogoCalls[0].url, `https://api.telegram.org/bot${botToken}/sendMessage`);
+  assert.equal(noLogoCalls[0].body.parse_mode, 'HTML');
+
+  // sendPhoto 400 rejection automatically falls back to sendMessage
+  const fallbackCalls = [];
+  const fallbackDispatcher = createNotificationDispatcher({
+    config: {
+      enabled: true,
+      includeLogo: true,
+      desktopEnabled: false,
+      telegramEnabled: true,
+      telegram: { chatIds: ['123456789'] }
+    },
+    secrets: { notifyTelegramBotToken: botToken },
+    fetch: async (url, init) => {
+      fallbackCalls.push({ url: String(url), body: JSON.parse(init.body) });
+      if (String(url).endsWith('/sendPhoto')) {
+        return {
+          ok: false,
+          status: 400,
+          async text() { return '{"ok":false,"description":"Bad Request: failed to get HTTP URL content"}'; }
+        };
+      }
+      return { ok: true, status: 200, async text() { return '{"ok":true}'; } };
+    }
+  });
+  const fbRes = await fallbackDispatcher.dispatchEvents([resetEvent]);
+  assert.equal(fbRes.deliveredCycleKeys.length, 1);
+  assert.equal(fallbackCalls.length, 2);
+  assert.ok(fallbackCalls[0].url.endsWith('/sendPhoto'));
+  assert.ok(fallbackCalls[1].url.endsWith('/sendMessage'));
+
+  // Resend HTTP email payload includes both text and html
+  const emailPayloads = [];
+  const emailDispatcher = createNotificationDispatcher({
+    config: {
+      enabled: true,
+      language: 'bn',
+      desktopEnabled: false,
+      emailEnabled: true,
+      emailTransport: 'api',
+      recipients: ['dev@example.com'],
+      emailApi: { provider: 'resend', fromAddr: 'alerts@example.com' }
+    },
+    secrets: { notifyEmailApiKey: 're_test_key' },
+    fetch: async (_url, init) => {
+      emailPayloads.push(JSON.parse(init.body));
+      return { ok: true, status: 200, async text() { return '{"id":"email_1"}'; } };
+    }
+  });
+  await emailDispatcher.dispatchEvents([resetEvent]);
+  assert.equal(emailPayloads.length, 1);
+  assert.equal(typeof emailPayloads[0].html, 'string');
+  assert.match(emailPayloads[0].html, /notification-icons\/codex\.png/);
+  assert.match(emailPayloads[0].text, /কোটা রিসেট হয়েছে/);
+
+  // SMTP builds RFC 2046 multipart/alternative when html is supplied
+  const net = require('node:net');
+  const receivedData = [];
+  const smtpServer = net.createServer((socket) => {
+    let inData = false;
+    let buf = '';
+    socket.write('220 mock.smtp ESMTP\r\n');
+    socket.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      if (!inData) {
+        while (buf.includes('\r\n')) {
+          const idx = buf.indexOf('\r\n');
+          const line = buf.slice(0, idx);
+          buf = buf.slice(idx + 2);
+          if (line.startsWith('EHLO')) socket.write('250-mock.smtp\r\n250 OK\r\n');
+          else if (line.startsWith('MAIL FROM') || line.startsWith('RCPT TO')) socket.write('250 OK\r\n');
+          else if (line === 'DATA') { inData = true; socket.write('354 End data with <CR><LF>.<CR><LF>\r\n'); break; }
+          else if (line === 'QUIT') { socket.write('221 Bye\r\n'); socket.end(); }
+        }
+      }
+      if (inData && buf.includes('\r\n.\r\n')) {
+        const endIdx = buf.indexOf('\r\n.\r\n');
+        receivedData.push(buf.slice(0, endIdx));
+        buf = buf.slice(endIdx + 5);
+        inData = false;
+        socket.write('250 Queued\r\n');
+      }
+    });
+  });
+  await new Promise((resolve) => smtpServer.listen(0, '127.0.0.1', resolve));
+  try {
+    const port = smtpServer.address().port;
+    const smtp = createSmtpSender({
+      host: '127.0.0.1',
+      port,
+      protocol: 'none',
+      fromAddr: 'alerts@example.com'
+    });
+    const smtpRes = await smtp.send({
+      to: ['dev@example.com'],
+      subject: redEmail.subject,
+      text: redEmail.text,
+      html: redEmail.html
+    });
+    assert.equal(smtpRes.ok, true);
+    assert.equal(receivedData.length, 1);
+    assert.match(receivedData[0], /Content-Type: multipart\/alternative; boundary="----QuotaPulse_/);
+    assert.match(receivedData[0], /Content-Type: text\/plain; charset=UTF-8/);
+    assert.match(receivedData[0], /Content-Type: text\/html; charset=UTF-8/);
+  } finally {
+    await new Promise((resolve) => smtpServer.close(resolve));
+  }
 });

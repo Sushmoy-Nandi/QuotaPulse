@@ -148,9 +148,48 @@ function dotStuffBody(message) {
   return `${lines.join('\r\n')}\r\n.\r\n`;
 }
 
-function buildRfc2822Message({ fromName, fromAddr, toHeader, subject, text, ehloDomain }) {
-  const safeSubject = encodeHeaderText(subject) || 'Token Monitor Notification';
+function wrapBase64(utf8Text) {
+  const b64 = Buffer.from(String(utf8Text || ''), 'utf8').toString('base64');
+  const lines = [];
+  for (let i = 0; i < b64.length; i += 76) {
+    lines.push(b64.slice(i, i + 76));
+  }
+  return lines.join('\r\n');
+}
+
+function buildRfc2822Message({ fromName, fromAddr, toHeader, subject, text, html, ehloDomain }) {
+  const safeSubject = encodeHeaderText(subject) || 'QuotaPulse Notification';
   const messageId = `<${crypto.randomBytes(12).toString('hex')}@${ehloDomain}>`;
+  const bodyText = String(text === null || text === undefined ? '' : text);
+  const bodyHtml = typeof html === 'string' && html.trim() ? html : '';
+
+  if (bodyHtml) {
+    const boundary = `----QuotaPulse_${crypto.randomBytes(12).toString('hex')}`;
+    const headers = [
+      `From: ${formatFromHeader(fromName, fromAddr)}`,
+      `To: ${toHeader}`,
+      `Subject: ${safeSubject}`,
+      `Date: ${new Date().toUTCString()}`,
+      `Message-ID: ${messageId}`,
+      'MIME-Version: 1.0',
+      `Content-Type: multipart/alternative; boundary="${boundary}"`
+    ].join('\r\n');
+    const parts = [
+      `--${boundary}`,
+      'Content-Type: text/plain; charset=UTF-8',
+      'Content-Transfer-Encoding: base64',
+      '',
+      wrapBase64(bodyText),
+      `--${boundary}`,
+      'Content-Type: text/html; charset=UTF-8',
+      'Content-Transfer-Encoding: base64',
+      '',
+      wrapBase64(bodyHtml),
+      `--${boundary}--`
+    ].join('\r\n');
+    return `${headers}\r\n\r\n${parts}`;
+  }
+
   const headers = [
     `From: ${formatFromHeader(fromName, fromAddr)}`,
     `To: ${toHeader}`,
@@ -161,8 +200,7 @@ function buildRfc2822Message({ fromName, fromAddr, toHeader, subject, text, ehlo
     'Content-Type: text/plain; charset=UTF-8',
     'Content-Transfer-Encoding: 8bit'
   ].join('\r\n');
-  const body = String(text === null || text === undefined ? '' : text);
-  return `${headers}\r\n\r\n${body}`;
+  return `${headers}\r\n\r\n${bodyText}`;
 }
 
 function parseEhloCapabilities(lines) {
@@ -500,7 +538,7 @@ function createSmtpSender(config, options = {}) {
   const logger = options.logger || null;
   const cfg = extractSmtpConfig(config);
 
-  async function sendWithDiagnostics({ to, subject, text, deliveryMode }) {
+  async function sendWithDiagnostics({ to, subject, text, html, deliveryMode }) {
     const diagnostics = [];
     const host = cfg.host.trim();
     if (!host || /[\r\n\u0000-\u001f\u007f\s]/.test(host)) {
@@ -650,6 +688,7 @@ function createSmtpSender(config, options = {}) {
           toHeader: 'Undisclosed recipients:;',
           subject,
           text,
+          html,
           ehloDomain
         });
         await session.writeRaw(dotStuffBody(rawMessage));
@@ -690,6 +729,7 @@ function createSmtpSender(config, options = {}) {
             toHeader: `<${addr}>`,
             subject,
             text,
+            html,
             ehloDomain
           });
           await session.writeRaw(dotStuffBody(rawMessage));

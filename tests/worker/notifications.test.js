@@ -300,8 +300,9 @@ test('Worker POST /api/notifications/test exercises webhook, HTTP email API, and
   assert.equal(calls[0].headers.Authorization, 'Bearer wh_worker_tok');
   assert.equal(calls[1].headers.Authorization, 'Bearer re_worker_key');
   assert.deepEqual(calls[1].body.bcc, ['team@example.com']);
-  assert.equal(calls[2].url, `https://api.telegram.org/bot${botToken}/sendMessage`);
+  assert.equal(calls[2].url, `https://api.telegram.org/bot${botToken}/sendPhoto`);
   assert.equal(calls[2].body.chat_id, '-1001234567890');
+  assert.match(calls[2].body.photo, /notification-banners\/quotapulse-green\.jpg$/);
 
   // Switching transport to SMTP on Worker reports cleanly that SMTP is unavailable.
   const current = await (await hub.fetch(authedRequest('/api/notifications'))).json();
@@ -1009,9 +1010,10 @@ test('Worker Telegram-only configuration dispatches reset alerts via fetch + wai
   await hub.flushNotifications();
 
   assert.equal(outbound.length, 1);
-  assert.equal(outbound[0].url, `https://api.telegram.org/bot${botToken}/sendMessage`);
+  assert.equal(outbound[0].url, `https://api.telegram.org/bot${botToken}/sendPhoto`);
   assert.equal(outbound[0].body.chat_id, '-1001234567890');
   assert.equal(outbound[0].body.disable_notification, true);
+  assert.match(outbound[0].body.photo, /notification-banners\/codex-green\.jpg$/);
 
   assert.doesNotMatch(JSON.stringify([...state.map.entries()]), /123456789:AAH/);
   const publicRes = await hub.fetch(new Request('https://hub.example/api/public/stats'));
@@ -1070,9 +1072,9 @@ test('Worker dispatches threshold and pre-reset alerts via Telegram when configu
   await hub.flushNotifications();
 
   assert.equal(outbound.length, 2);
-  const texts = outbound.map((entry) => entry.body.text);
-  assert.ok(texts.some((text) => /reached 80%/.test(text)));
-  assert.ok(texts.some((text) => /resets in \d+m/.test(text)));
+  const captions = outbound.map((entry) => entry.body.caption);
+  assert.ok(captions.some((caption) => /reached 80%/.test(caption)));
+  assert.ok(captions.some((caption) => /resets in \d+m/.test(caption)));
 });
 
 test('Worker Durable Object alarm dispatches offline pre-reset and reset Telegram alerts without duplicating when the PC wakes up', async () => {
@@ -1159,9 +1161,10 @@ test('Worker Durable Object alarm dispatches offline pre-reset and reset Telegra
   currentMs = state.alarmMs;
   await hub.alarm();
   assert.equal(outbound.length, 1);
-  assert.match(outbound[0].body.text, /sushmoy@example\.com/);
-  assert.match(outbound[0].body.text, /resets in 15m/);
-  assert.match(outbound[0].body.text, /GMT\+6/);
+  assert.match(outbound[0].body.photo, /notification-banners\/codex-yellow\.jpg$/);
+  assert.match(outbound[0].body.caption, /sushmoy@example\.com/);
+  assert.match(outbound[0].body.caption, /resets in 15m/);
+  assert.match(outbound[0].body.caption, /GMT\+6/);
   // Next alarm automatically advances to scheduled reset (12:00:05Z).
   assert.equal(state.alarmMs, resetsAtMs + 5_000);
 
@@ -1169,9 +1172,10 @@ test('Worker Durable Object alarm dispatches offline pre-reset and reset Telegra
   currentMs = state.alarmMs;
   await hub.alarm();
   assert.equal(outbound.length, 2);
-  assert.match(outbound[1].body.text, /sushmoy@example\.com/);
-  assert.match(outbound[1].body.text, /quota reset/i);
-  assert.match(outbound[1].body.text, /84% -> 0% used/);
+  assert.match(outbound[1].body.photo, /notification-banners\/codex-green\.jpg$/);
+  assert.match(outbound[1].body.caption, /sushmoy@example\.com/);
+  assert.match(outbound[1].body.caption, /quota reset/i);
+  assert.match(outbound[1].body.caption, /84% -&gt; 0% used/);
   // No more future windows -> alarm cleared.
   assert.equal(state.alarmMs, null);
 
@@ -1266,4 +1270,84 @@ test('Worker Durable Object alarm retries failed offline Telegram delivery on th
   await hub.alarm();
   assert.equal(attempts, 2);
   assert.equal(state.alarmMs, null);
+});
+
+test('Worker persists Bangla language, custom status colors, and logo toggle and uses them in offline alarm alerts', async () => {
+  const botToken = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw';
+  const { hub, state } = await createWorkerHub({
+    TOKEN_MONITOR_SECRET: 'shh',
+    TOKEN_MONITOR_TELEGRAM_BOT_TOKEN: botToken
+  });
+
+  let currentMs = Date.parse('2026-12-24T10:00:00.000Z');
+  hub.now = () => currentMs;
+
+  const outbound = [];
+  hub.fetchImpl = async (url, init = {}) => {
+    outbound.push({ url: String(url), body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: outbound.length } }), { status: 200 });
+  };
+
+  const putRes = await hub.fetch(authedRequest('/api/notifications', {
+    method: 'PUT',
+    body: {
+      baseUpdatedAt: '',
+      config: {
+        enabled: true,
+        timeZone: 'Asia/Dhaka',
+        language: 'bn',
+        includeLogo: true,
+        statusColors: { reset: 'blue', warning: 'orange', exhausted: 'red' },
+        notifyOnReset: true,
+        notifyOnPreReset: false,
+        desktopEnabled: false,
+        emailEnabled: false,
+        telegramEnabled: true,
+        webhookEnabled: false,
+        telegram: { chatIds: ['2083285237'] }
+      }
+    }
+  }));
+  assert.equal(putRes.status, 200);
+  const saved = await putRes.json();
+  assert.equal(saved.config.language, 'bn');
+  assert.equal(saved.config.includeLogo, true);
+  assert.deepEqual(saved.config.statusColors, { reset: 'blue', warning: 'orange', exhausted: 'red' });
+
+  const resetsAt = '2026-12-24T11:00:00.000Z';
+  const resetsAtMs = Date.parse(resetsAt);
+  await hub.fetch(authedRequest('/api/ingest', {
+    method: 'POST',
+    headers: { 'x-token-monitor-response': 'minimal' },
+    body: {
+      deviceId: 'laptop',
+      updatedAt: new Date(currentMs).toISOString(),
+      limits: {
+        updatedAt: new Date(currentMs).toISOString(),
+        providers: [
+          {
+            provider: 'antigravity',
+            accountKey: 'sha256:sushmoy-ag',
+            accountEmail: 'sushmoynandiagy@gmail.com',
+            accountLabel: 'Pro',
+            status: 'ok',
+            updatedAt: new Date(currentMs).toISOString(),
+            windows: [
+              { kind: 'session', label: 'Gemini 5-hour', usedPercent: 100, remainingPercent: 0, resetsAt }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+
+  assert.equal(state.alarmMs, resetsAtMs + 5_000);
+  currentMs = state.alarmMs;
+  await hub.alarm();
+  assert.equal(outbound.length, 1);
+  assert.equal(outbound[0].url, `https://api.telegram.org/bot${botToken}/sendPhoto`);
+  assert.match(outbound[0].body.photo, /notification-banners\/antigravity-blue\.jpg$/);
+  assert.match(outbound[0].body.caption, /🔵/);
+  assert.match(outbound[0].body.caption, /কোটা রিসেট হয়েছে!/);
+  assert.match(outbound[0].body.caption, /sushmoynandiagy@gmail\.com/);
 });

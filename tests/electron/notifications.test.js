@@ -654,8 +654,8 @@ test('main.js handles SSE notifications cache, fromHub toasts, localDesktopOnly 
   const main = fs.readFileSync(path.join(repoRoot, 'src', 'electron', 'main.js'), 'utf8');
   // SSE live notifications cache update & fromHub desktop toasts
   assert.match(main, /if \(parsed\.event === 'notifications' && parsed\.data\?\.config\)/);
-  assert.match(main, /showDesktopResetNotification\(\s*parsed\.data\.event,\s*settings,\s*\{\s*fromHub:\s*true\s*\}\s*\)/);
-  assert.match(main, /svc\.showDesktopResetNotification\(event,\s*settings,\s*\{\s*fromHub:\s*true\s*\}\)/);
+  assert.match(main, /showDesktopResetNotification\(\s*parsed\.data\.event,\s*settings,\s*\{[\s\S]*?fromHub:\s*true/);
+  assert.match(main, /svc\.showDesktopResetNotification\(event,\s*settings,\s*\{[\s\S]*?fromHub:\s*true/);
   // localDesktopOnly preserves cached Hub secretsConfigured & updatedAt
   assert.match(main, /if \(payload\?\.localDesktopOnly === true\)/);
   assert.match(main, /secretsConfigured:\s*extractSecretsConfiguredFlags\(cached\.secretsConfigured\)/);
@@ -775,4 +775,58 @@ test('local Electron service dispatches threshold and burn-rate alerts when noti
   assert.equal(telegramCalls.length, 2);
   assert.ok(desktopCalls.some((entry) => /85% used/i.test(entry.title)));
   assert.ok(desktopCalls.some((entry) => /burning quota fast/i.test(entry.title)));
+});
+
+test('Electron desktop notifications apply Bangla language, custom status colors, and provider icon path', () => {
+  const shown = [];
+  const svc = createElectronNotificationService({
+    showDesktopNotification: (payload) => {
+      shown.push(payload);
+      return { ok: true };
+    }
+  });
+
+  const event = {
+    event: 'threshold',
+    cycleKey: 'threshold:codex:acct-1:session:100@2026-12-24T12:00:00.000Z',
+    provider: 'codex',
+    accountEmail: 'sushmoy@example.com',
+    windowKind: 'session',
+    windowLabel: 'Session',
+    currentUsedPercent: 100,
+    thresholdPercent: 100,
+    resetsAt: '2026-12-24T12:00:00.000Z'
+  };
+
+  const res = svc.showDesktopResetNotification(event, makeSettings({
+    notifications: {
+      enabled: true,
+      desktopEnabled: true,
+      notifyOnThreshold: true,
+      language: 'bn',
+      includeLogo: true,
+      statusColors: { reset: 'blue', warning: 'orange', exhausted: 'red' }
+    }
+  }));
+
+  assert.equal(res.ok, true);
+  assert.equal(shown.length, 1);
+  assert.match(shown[0].title, /🔴/);
+  assert.match(shown[0].title, /কোটা শেষ হয়ে গেছে/);
+  assert.equal(shown[0].provider, 'codex');
+  assert.equal(shown[0].localIconRelPath, 'assets/notification-icons/codex.png');
+  assert.equal(shown[0].includeLogo, true);
+
+  const testRes = svc.testDesktop({
+    config: {
+      language: 'bn',
+      includeLogo: false,
+      statusColors: { reset: 'blue', warning: 'yellow', exhausted: 'red' }
+    }
+  });
+  assert.equal(testRes.ok, true);
+  assert.equal(shown.length, 2);
+  assert.match(shown[1].title, /🔵/);
+  assert.match(shown[1].title, /টেস্ট নোটিফিকেশন/);
+  assert.equal(shown[1].includeLogo, false);
 });

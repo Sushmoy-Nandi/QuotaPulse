@@ -46,6 +46,7 @@
       "src/hub/**/*",
       "assets/icon.png",
       "assets/icons/**/*",
+      "assets/notification-icons/**/*",
       "package.json"
     ],
     "asarUnpack": [

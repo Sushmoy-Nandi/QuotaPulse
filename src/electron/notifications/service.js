@@ -18,7 +18,8 @@ const {
 const { createNotificationDispatcher } = require('../../shared/notifications/dispatcher');
 const {
   buildResetEvent,
-  formatResetDesktopNotification
+  formatResetDesktopNotification,
+  formatTestDesktopNotification
 } = require('../../shared/notifications/payload');
 const {
   DEFAULT_MAX_NOTIFIED_CYCLES,
@@ -106,6 +107,7 @@ function createElectronNotificationService({
   fetch = null,
   createSmtpSender = defaultCreateSmtpSender,
   showDesktopNotification = null,
+  getAppLocale = null,
   logger = null,
   now = Date.now,
   fs: fsApi = fs
@@ -166,12 +168,51 @@ function createElectronNotificationService({
     }
   }
 
-  function invokeDesktopNotification({ title, body, event = null, test = false }) {
+  function resolveAppLocale(settings, overrideLocale = '') {
+    if (typeof overrideLocale === 'string' && overrideLocale.trim()) {
+      return overrideLocale.trim();
+    }
+    const settingsLang = typeof settings?.language === 'string' ? settings.language.trim() : '';
+    if (settingsLang && settingsLang.toLowerCase() !== 'auto') {
+      return settingsLang;
+    }
+    if (typeof getAppLocale === 'function') {
+      try {
+        const resolved = getAppLocale();
+        if (typeof resolved === 'string' && resolved.trim()) return resolved.trim();
+      } catch (_) {}
+    }
+    return '';
+  }
+
+  function invokeDesktopNotification({
+    title,
+    body,
+    provider = '',
+    localIconRelPath = '',
+    includeLogo = true,
+    severity = '',
+    colorKey = '',
+    accentColor = '',
+    event = null,
+    test = false
+  }) {
     if (typeof showDesktopNotification !== 'function') {
       return { ok: false, error: 'Desktop notifications are unavailable' };
     }
     try {
-      const outcome = showDesktopNotification({ title, body, event, test });
+      const outcome = showDesktopNotification({
+        title,
+        body,
+        ...(provider ? { provider } : {}),
+        ...(localIconRelPath ? { localIconRelPath } : {}),
+        includeLogo: includeLogo !== false,
+        ...(severity ? { severity } : {}),
+        ...(colorKey ? { colorKey } : {}),
+        ...(accentColor ? { accentColor } : {}),
+        event,
+        test
+      });
       if (outcome === false) {
         return { ok: false, error: 'Desktop notification rejected' };
       }
@@ -201,6 +242,12 @@ function createElectronNotificationService({
     const result = invokeDesktopNotification({
       title: desktopPayload.title,
       body: desktopPayload.body,
+      provider: desktopPayload.provider || event?.provider || '',
+      localIconRelPath: desktopPayload.localIconRelPath || '',
+      includeLogo: desktopPayload.includeLogo !== false,
+      severity: desktopPayload.severity || '',
+      colorKey: desktopPayload.colorKey || '',
+      accentColor: desktopPayload.accentColor || '',
       event
     });
     if (result.ok && cycleKey) {
@@ -209,8 +256,8 @@ function createElectronNotificationService({
     return result;
   }
 
-  function ensureLiveDispatcher(cfg, secrets) {
-    const key = JSON.stringify({ cfg, secrets });
+  function ensureLiveDispatcher(cfg, secrets, appLocale = '') {
+    const key = JSON.stringify({ cfg, secrets, appLocale });
     if (!liveDispatcher) {
       liveDispatcher = createNotificationDispatcher({
         config: cfg,
@@ -218,6 +265,7 @@ function createElectronNotificationService({
         fetch,
         createSmtpSender,
         onDesktopNotify: dispatchDesktopForEvent,
+        appLocale: () => resolveAppLocale(null, appLocale),
         logger,
         now
       });
@@ -261,17 +309,34 @@ function createElectronNotificationService({
       return { ok: false, skipped: true, reason: 'duplicate', cycleKey };
     }
 
-    const { title, body } = formatResetDesktopNotification(event, {
-      timeZone: settings?.notifications?.timeZone || ''
+    const formatCfg = normalizeNotificationConfig(
+      fromHub && isPlainObject(options?.hubConfig) ? options.hubConfig : settings?.notifications
+    );
+    const desktopPayload = formatResetDesktopNotification(event, {
+      timeZone: formatCfg.timeZone,
+      language: formatCfg.language,
+      statusColors: formatCfg.statusColors,
+      includeLogo: formatCfg.includeLogo,
+      appLocale: resolveAppLocale(settings, options?.appLocale)
     });
-    const result = invokeDesktopNotification({ title, body, event });
+    const result = invokeDesktopNotification({
+      title: desktopPayload.title,
+      body: desktopPayload.body,
+      provider: desktopPayload.provider || event.provider,
+      localIconRelPath: desktopPayload.localIconRelPath,
+      includeLogo: desktopPayload.includeLogo,
+      severity: desktopPayload.severity,
+      colorKey: desktopPayload.colorKey,
+      accentColor: desktopPayload.accentColor,
+      event
+    });
     if (!result.ok) {
       return { ok: false, skipped: false, error: result.error, cycleKey };
     }
     if (cycleKey) {
       recordDesktopNotified(cycleKey);
     }
-    return { ok: true, skipped: false, title, body, cycleKey };
+    return { ok: true, skipped: false, title: desktopPayload.title, body: desktopPayload.body, cycleKey };
   }
 
   async function runLocalLimitsUpdate(nextLimits, { settings, hubMode } = {}) {
@@ -310,7 +375,7 @@ function createElectronNotificationService({
       return { skipped: false, events: [], deliveredCycleKeys: [], results: [] };
     }
 
-    const dispatcher = ensureLiveDispatcher(cfg, secrets);
+    const dispatcher = ensureLiveDispatcher(cfg, secrets, resolveAppLocale(settings));
     const dispatchResult = await dispatcher.dispatchEvents(events, {
       alreadyDeliveredByCycle: pendingDeliveredChannels
     });
@@ -348,19 +413,48 @@ function createElectronNotificationService({
     return promise;
   }
 
-  function testDesktop({ title, body } = {}) {
-    const finalTitle = String(title || 'QuotaPulse').trim() || 'QuotaPulse';
-    const finalBody = String(body || 'Desktop quota-reset notifications are working.').trim();
-    return invokeDesktopNotification({ title: finalTitle, body: finalBody, test: true });
+  function testDesktop({ title, body, config, settings, appLocale } = {}) {
+    if (title !== undefined || body !== undefined) {
+      const finalTitle = String(title || 'QuotaPulse').trim() || 'QuotaPulse';
+      const finalBody = String(body || 'Desktop quota-reset notifications are working.').trim();
+      const cfg = normalizeNotificationConfig(config || settings?.notifications);
+      return invokeDesktopNotification({
+        title: finalTitle,
+        body: finalBody,
+        provider: 'quotapulse',
+        includeLogo: cfg.includeLogo,
+        test: true
+      });
+    }
+    const cfg = normalizeNotificationConfig(config || settings?.notifications);
+    const payload = formatTestDesktopNotification('QuotaPulse', {
+      timeZone: cfg.timeZone,
+      language: cfg.language,
+      statusColors: cfg.statusColors,
+      includeLogo: cfg.includeLogo,
+      appLocale: resolveAppLocale(settings, appLocale)
+    });
+    return invokeDesktopNotification({
+      title: payload.title,
+      body: payload.body,
+      provider: payload.provider,
+      localIconRelPath: payload.localIconRelPath,
+      includeLogo: payload.includeLogo,
+      severity: payload.severity,
+      colorKey: payload.colorKey,
+      accentColor: payload.accentColor,
+      test: true
+    });
   }
 
-  async function testEmail({ config, secrets, recipients, runtimeLabel } = {}) {
+  async function testEmail({ config, secrets, recipients, runtimeLabel, appLocale } = {}) {
     const normalized = normalizeNotificationConfig(config);
     const dispatcher = createNotificationDispatcher({
       config: normalized,
       secrets: extractNotificationSecrets(secrets),
       fetch,
       createSmtpSender,
+      appLocale: resolveAppLocale(null, appLocale),
       logger,
       now
     });
@@ -370,13 +464,14 @@ function createElectronNotificationService({
     });
   }
 
-  async function testTelegram({ config, secrets, chatIds, runtimeLabel } = {}) {
+  async function testTelegram({ config, secrets, chatIds, runtimeLabel, appLocale } = {}) {
     const normalized = normalizeNotificationConfig(config);
     const dispatcher = createNotificationDispatcher({
       config: normalized,
       secrets: extractNotificationSecrets(secrets),
       fetch,
       createSmtpSender,
+      appLocale: resolveAppLocale(null, appLocale),
       logger,
       now
     });
@@ -386,10 +481,10 @@ function createElectronNotificationService({
     });
   }
 
-  async function testWebhook({ config, secrets, runtimeLabel } = {}) {
+  async function testWebhook({ config, secrets, runtimeLabel, appLocale } = {}) {
     const normalized = normalizeNotificationConfig(config);
     const resolvedSecrets = extractNotificationSecrets(secrets);
-    const dispatcher = ensureLiveDispatcher(normalized, resolvedSecrets);
+    const dispatcher = ensureLiveDispatcher(normalized, resolvedSecrets, resolveAppLocale(null, appLocale));
     return dispatcher.testWebhook({
       runtimeLabel: runtimeLabel || 'QuotaPulse'
     });

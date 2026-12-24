@@ -190,6 +190,7 @@ const {
   createElectronNotificationService,
   extractNotificationSecrets
 } = require('./notifications/service');
+const { resolveProviderAssets } = require('../shared/notifications/visuals');
 const opencodeGoApi = require('../shared/providers/opencode/goApi');
 const opencodeProfiles = require('../shared/providers/opencode/profiles');
 
@@ -2319,13 +2320,40 @@ function ensureCredentialStore() {
   return credentialStore;
 }
 
-function showNativeDesktopNotification({ title, body }) {
+function resolveDesktopNotificationIcon({ provider = '', localIconRelPath = '', includeLogo = true } = {}) {
+  if (includeLogo === false) return undefined;
+  const appRoot = path.resolve(__dirname, '..', '..');
+  const candidates = [];
+  if (typeof localIconRelPath === 'string' && localIconRelPath.trim()) {
+    const candidate = path.resolve(appRoot, localIconRelPath.trim());
+    if (candidate.startsWith(appRoot + path.sep)) {
+      candidates.push(candidate);
+    }
+  }
+  const assets = resolveProviderAssets(provider);
+  candidates.push(path.resolve(appRoot, assets.localIconRelPath));
+  candidates.push(path.join(appRoot, 'assets', 'notification-icons', 'quotapulse.png'));
+  candidates.push(path.join(appRoot, 'assets', 'icon.png'));
+
+  for (const iconPath of candidates) {
+    try {
+      if (!fs.existsSync(iconPath)) continue;
+      const image = nativeImage.createFromPath(iconPath);
+      if (image && !image.isEmpty()) return image;
+    } catch (_) {}
+  }
+  return undefined;
+}
+
+function showNativeDesktopNotification({ title, body, provider, localIconRelPath, includeLogo }) {
   if (!Notification.isSupported()) {
     return { ok: false, error: 'Desktop notifications are not supported on this system' };
   }
+  const icon = resolveDesktopNotificationIcon({ provider, localIconRelPath, includeLogo });
   const notification = new Notification({
     title: String(title || 'QuotaPulse'),
-    body: String(body || '')
+    body: String(body || ''),
+    ...(icon ? { icon } : {})
   });
   notification.on('click', () => {
     try { focusExistingWindow(); } catch (_) {}
@@ -2340,6 +2368,7 @@ function ensureNotificationService() {
       stateFilePath: path.join(app.getPath('userData'), 'notification-state.json'),
       fetch: electronLimitsFetch(),
       showDesktopNotification: showNativeDesktopNotification,
+      getAppLocale: () => trayMenuLocale(),
       logger: {
         warn: (message) => console.warn(`[notifications] ${message}`),
         error: (message) => console.error(`[notifications] ${message}`)
@@ -3322,7 +3351,12 @@ async function startEmbeddedHub() {
       fetchImpl: electronLimitsFetch(),
       onLimitReset: (event) => {
         try {
-          svc.showDesktopResetNotification(event, settings, { fromHub: true });
+          const hubConfig = typeof hub.getNotifications === 'function' ? hub.getNotifications()?.config : null;
+          svc.showDesktopResetNotification(event, settings, {
+            fromHub: true,
+            hubConfig,
+            appLocale: trayMenuLocale()
+          });
         } catch (error) {
           console.warn(`[notifications] desktop reset notify failed: ${error?.message || error}`);
         }
@@ -4653,10 +4687,15 @@ async function startStatsStream(options = {}) {
           }
           if (parsed.event === 'limitReset' && parsed.data?.event) {
             try {
+              const cachedHubConfig = currentClientHubNotificationsCache()?.config || null;
               ensureNotificationService().showDesktopResetNotification(
                 parsed.data.event,
                 settings,
-                { fromHub: true }
+                {
+                  fromHub: true,
+                  hubConfig: cachedHubConfig,
+                  appLocale: trayMenuLocale()
+                }
               );
             } catch (error) {
               console.warn(`[notifications] SSE desktop reset notify failed: ${error?.message || error}`);
@@ -7308,9 +7347,16 @@ app.whenReady().then(() => {
 
   ipcMain.handle('notifications:testDesktop', async () => {
     const locale = trayMenuLocale();
+    let activeConfig = settings?.notifications;
+    if (settings.hubMode === 'host' && embeddedHub?.hub && typeof embeddedHub.hub.getNotifications === 'function') {
+      activeConfig = embeddedHub.hub.getNotifications()?.config || activeConfig;
+    } else if (settings.hubMode === 'client') {
+      activeConfig = currentClientHubNotificationsCache()?.config || activeConfig;
+    }
     return ensureNotificationService().testDesktop({
-      title: translate(locale, 'notifications.testDesktopTitle'),
-      body: translate(locale, 'notifications.testDesktopBody')
+      config: activeConfig,
+      settings,
+      appLocale: locale
     });
   });
 

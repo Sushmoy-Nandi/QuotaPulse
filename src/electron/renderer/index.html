@@ -1348,6 +1348,93 @@
               <p class="settings-note" data-i18n="settings.notifications.timeZoneHint">Used to format reset times in Telegram, email, and desktop alerts.</p>
             </div>
             <div class="settings-subgroup notifications-subsection">
+              <div class="settings-group-header"><span data-i18n="settings.notifications.appearanceTitle">Message style &amp; language</span></div>
+              <div class="settings-row notifications-row">
+                <label for="notificationsLanguageInput" data-i18n="settings.notifications.language">Message language</label>
+                <select id="notificationsLanguageInput">
+                  <option value="auto" data-i18n="settings.notifications.languageAuto">Auto (App / English)</option>
+                  <option value="bn">বাংলা (Bangla)</option>
+                  <option value="en">English</option>
+                  <option value="zh-TW">繁體中文</option>
+                  <option value="zh-CN">简体中文</option>
+                  <option value="ja">日本語</option>
+                  <option value="ko">한국어</option>
+                </select>
+              </div>
+              <label class="checkbox-label settings-item">
+                <span class="settings-item-text">
+                  <span class="settings-item-title" data-i18n="settings.notifications.includeLogo">Show provider logo</span>
+                </span>
+                <input id="notificationsIncludeLogoInput" type="checkbox" checked />
+                <span class="settings-note settings-item-desc" data-i18n="settings.notifications.includeLogoDesc">Display the ChatGPT/Codex, Antigravity, Claude, or provider logo in Telegram, email, and desktop alerts.</span>
+              </label>
+              <div class="notifications-color-grid">
+                <div class="settings-row notifications-row notifications-color-row">
+                  <label for="notificationsColorResetInput" class="notifications-color-label">
+                    <span id="notificationsColorResetDot" class="notifications-color-dot" aria-hidden="true"></span>
+                    <span data-i18n="settings.notifications.colorReset">Quota reset</span>
+                  </label>
+                  <select id="notificationsColorResetInput">
+                    <option value="green" data-i18n="settings.notifications.color.green">Green</option>
+                    <option value="yellow" data-i18n="settings.notifications.color.yellow">Yellow</option>
+                    <option value="orange" data-i18n="settings.notifications.color.orange">Orange</option>
+                    <option value="red" data-i18n="settings.notifications.color.red">Red</option>
+                    <option value="blue" data-i18n="settings.notifications.color.blue">Blue</option>
+                    <option value="purple" data-i18n="settings.notifications.color.purple">Purple</option>
+                  </select>
+                </div>
+                <div class="settings-row notifications-row notifications-color-row">
+                  <label for="notificationsColorWarningInput" class="notifications-color-label">
+                    <span id="notificationsColorWarningDot" class="notifications-color-dot" aria-hidden="true"></span>
+                    <span data-i18n="settings.notifications.colorWarning">Warning / almost empty</span>
+                  </label>
+                  <select id="notificationsColorWarningInput">
+                    <option value="green" data-i18n="settings.notifications.color.green">Green</option>
+                    <option value="yellow" data-i18n="settings.notifications.color.yellow">Yellow</option>
+                    <option value="orange" data-i18n="settings.notifications.color.orange">Orange</option>
+                    <option value="red" data-i18n="settings.notifications.color.red">Red</option>
+                    <option value="blue" data-i18n="settings.notifications.color.blue">Blue</option>
+                    <option value="purple" data-i18n="settings.notifications.color.purple">Purple</option>
+                  </select>
+                </div>
+                <div class="settings-row notifications-row notifications-color-row">
+                  <label for="notificationsColorExhaustedInput" class="notifications-color-label">
+                    <span id="notificationsColorExhaustedDot" class="notifications-color-dot" aria-hidden="true"></span>
+                    <span data-i18n="settings.notifications.colorExhausted">Quota exhausted (100%)</span>
+                  </label>
+                  <select id="notificationsColorExhaustedInput">
+                    <option value="green" data-i18n="settings.notifications.color.green">Green</option>
+                    <option value="yellow" data-i18n="settings.notifications.color.yellow">Yellow</option>
+                    <option value="orange" data-i18n="settings.notifications.color.orange">Orange</option>
+                    <option value="red" data-i18n="settings.notifications.color.red">Red</option>
+                    <option value="blue" data-i18n="settings.notifications.color.blue">Blue</option>
+                    <option value="purple" data-i18n="settings.notifications.color.purple">Purple</option>
+                  </select>
+                </div>
+              </div>
+              <div class="notifications-preview-box">
+                <div class="notifications-preview-header">
+                  <span class="notifications-preview-title" data-i18n="settings.notifications.previewTitle">Live preview</span>
+                  <div class="notifications-preview-tabs" role="tablist">
+                    <button type="button" class="notifications-preview-tab is-active" data-notifications-preview-mode="reset" data-i18n="settings.notifications.previewReset">Reset</button>
+                    <button type="button" class="notifications-preview-tab" data-notifications-preview-mode="warning" data-i18n="settings.notifications.previewWarning">80% warning</button>
+                    <button type="button" class="notifications-preview-tab" data-notifications-preview-mode="exhausted" data-i18n="settings.notifications.previewExhausted">100% full</button>
+                  </div>
+                </div>
+                <div id="notificationsPreviewCard" class="notifications-preview-card">
+                  <div id="notificationsPreviewBanner" class="notifications-preview-banner">
+                    <img id="notificationsPreviewLogo" class="notifications-preview-logo" alt="" />
+                    <div class="notifications-preview-banner-text">
+                      <span id="notificationsPreviewProvider" class="notifications-preview-provider"></span>
+                      <span class="notifications-preview-brand">QuotaPulse Alert</span>
+                    </div>
+                    <span id="notificationsPreviewOrb" class="notifications-preview-orb" aria-hidden="true"></span>
+                  </div>
+                  <div id="notificationsPreviewBody" class="notifications-preview-body"></div>
+                </div>
+              </div>
+            </div>
+            <div class="settings-subgroup notifications-subsection">
               <div class="settings-group-header"><span data-i18n="settings.notifications.triggersTitle">Alert triggers</span></div>
               <label class="checkbox-label settings-item">
                 <span class="settings-item-text">

@@ -154,7 +154,7 @@ function createEmailApiSender(config, options = {}) {
     }
   }
 
-  async function sendMessage({ to, subject, text, deliveryMode }) {
+  async function sendMessage({ to, subject, text, html, deliveryMode }) {
     const diagnostics = [];
     if (!fetchImpl) {
       return {
@@ -229,12 +229,13 @@ function createEmailApiSender(config, options = {}) {
     const modeRaw = String(deliveryMode || cfg.deliveryMode || 'bcc').trim().toLowerCase();
     const mode = modeRaw === 'individual' ? 'individual' : 'bcc';
     const from = formatFromField(cfg.fromName, fromAddr);
-    const safeSubject = sanitizeHeaderValue(subject) || 'Token Monitor Notification';
+    const safeSubject = sanitizeHeaderValue(subject) || 'QuotaPulse Notification';
     const bodyText = String(text === null || text === undefined ? '' : text);
+    const bodyHtml = typeof html === 'string' && html.trim() ? html : '';
 
     const headers = {
       'Content-Type': 'application/json',
-      'User-Agent': 'Token-Monitor',
+      'User-Agent': 'QuotaPulse',
       ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {})
     };
 
@@ -248,7 +249,8 @@ function createEmailApiSender(config, options = {}) {
           to: [fromAddr],
           bcc: recipients,
           subject: safeSubject,
-          text: bodyText
+          text: bodyText,
+          ...(bodyHtml ? { html: bodyHtml } : {})
         },
         diagnostics
       );
@@ -281,7 +283,8 @@ function createEmailApiSender(config, options = {}) {
           from,
           to: [recipient],
           subject: safeSubject,
-          text: bodyText
+          text: bodyText,
+          ...(bodyHtml ? { html: bodyHtml } : {})
         },
         diagnostics
       );

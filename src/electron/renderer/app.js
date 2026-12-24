@@ -499,6 +499,20 @@ Object.assign(els, {
   notificationsReloadButton: document.getElementById('notificationsReloadButton'),
   notificationsEnabledInput: document.getElementById('notificationsEnabledInput'),
   notificationsTimeZoneInput: document.getElementById('notificationsTimeZoneInput'),
+  notificationsLanguageInput: document.getElementById('notificationsLanguageInput'),
+  notificationsIncludeLogoInput: document.getElementById('notificationsIncludeLogoInput'),
+  notificationsColorResetInput: document.getElementById('notificationsColorResetInput'),
+  notificationsColorResetDot: document.getElementById('notificationsColorResetDot'),
+  notificationsColorWarningInput: document.getElementById('notificationsColorWarningInput'),
+  notificationsColorWarningDot: document.getElementById('notificationsColorWarningDot'),
+  notificationsColorExhaustedInput: document.getElementById('notificationsColorExhaustedInput'),
+  notificationsColorExhaustedDot: document.getElementById('notificationsColorExhaustedDot'),
+  notificationsPreviewCard: document.getElementById('notificationsPreviewCard'),
+  notificationsPreviewBanner: document.getElementById('notificationsPreviewBanner'),
+  notificationsPreviewLogo: document.getElementById('notificationsPreviewLogo'),
+  notificationsPreviewProvider: document.getElementById('notificationsPreviewProvider'),
+  notificationsPreviewOrb: document.getElementById('notificationsPreviewOrb'),
+  notificationsPreviewBody: document.getElementById('notificationsPreviewBody'),
   notificationsNotifyOnResetInput: document.getElementById('notificationsNotifyOnResetInput'),
   notificationsNotifyOnThresholdInput: document.getElementById('notificationsNotifyOnThresholdInput'),
   notificationsThresholdFields: document.getElementById('notificationsThresholdFields'),
@@ -16371,6 +16385,233 @@ function populateNotificationTimeZoneOptions(selectedValue = '') {
   select.value = seen.has(selected) ? selected : '';
 }
 
+const NOTIFICATION_PREVIEW_COLORS = Object.freeze({
+  green: { emoji: '🟢', hex: '#22c55e' },
+  yellow: { emoji: '🟡', hex: '#eab308' },
+  orange: { emoji: '🟠', hex: '#f97316' },
+  red: { emoji: '🔴', hex: '#ef4444' },
+  blue: { emoji: '🔵', hex: '#3b82f6' },
+  purple: { emoji: '🟣', hex: '#a855f7' }
+});
+
+const NOTIFICATION_PREVIEW_COPY = Object.freeze({
+  en: {
+    resetHeadline: 'Codex (user@gmail.com) — Session quota reset',
+    resetLead: 'Quota has refreshed and is ready to use.',
+    resetUsage: '84% -> 0% used',
+    warningHeadline: 'Antigravity (user@gmail.com) — Gemini 5-hour reached 80%',
+    warningLead: 'Usage crossed the 80% warning threshold.',
+    warningUsage: '82% used (18% left)',
+    exhaustedHeadline: 'Codex (user@gmail.com) — Session quota exhausted',
+    exhaustedLead: 'Quota reached 100% used (0% left).',
+    exhaustedUsage: '100% used (0% left)',
+    accountLabel: 'Account',
+    windowLabel: 'Window',
+    usageLabel: 'Usage',
+    resetLabel: 'Next reset',
+    resetsAtLabel: 'Resets at'
+  },
+  bn: {
+    resetHeadline: 'Codex (user@gmail.com) — Session কোটা রিসেট হয়েছে!',
+    resetLead: 'কোটা পুরোপুরি রিফ্রেশ হয়েছে — এখন আবার ব্যবহার করতে পারবেন।',
+    resetUsage: '84% -> 0% ব্যবহৃত',
+    warningHeadline: 'Antigravity (user@gmail.com) — Gemini 5-hour কোটা 80% পূর্ণ হয়েছে',
+    warningLead: 'আপনার কোটা ব্যবহার 80% সতর্কতা সীমা অতিক্রম করেছে।',
+    warningUsage: '82% ব্যবহৃত (18% বাকি)',
+    exhaustedHeadline: 'Codex (user@gmail.com) — Session কোটা শেষ হয়ে গেছে!',
+    exhaustedLead: 'কোটা 100% শেষ হয়ে গেছে (0% বাকি)।',
+    exhaustedUsage: '100% ব্যবহৃত (0% বাকি)',
+    accountLabel: 'অ্যাকাউন্ট',
+    windowLabel: 'উইন্ডো',
+    usageLabel: 'ব্যবহার',
+    resetLabel: 'পরবর্তী রিসেট',
+    resetsAtLabel: 'রিসেট হবে'
+  },
+  'zh-TW': {
+    resetHeadline: 'Codex (user@gmail.com) — Session 額度已重置！',
+    resetLead: '額度已刷新，現在可以繼續使用。',
+    resetUsage: '84% -> 0% 已用',
+    warningHeadline: 'Antigravity (user@gmail.com) — Gemini 5-hour 已達 80%',
+    warningLead: '使用量已超過 80% 警告門檻。',
+    warningUsage: '82% 已用 (18% 剩餘)',
+    exhaustedHeadline: 'Codex (user@gmail.com) — Session 額度已用盡！',
+    exhaustedLead: '額度已達 100%（剩餘 0%）。',
+    exhaustedUsage: '100% 已用 (0% 剩餘)',
+    accountLabel: '帳號',
+    windowLabel: '週期',
+    usageLabel: '使用量',
+    resetLabel: '下次重置',
+    resetsAtLabel: '重置時間'
+  },
+  'zh-CN': {
+    resetHeadline: 'Codex (user@gmail.com) — Session 额度已重置！',
+    resetLead: '额度已刷新，现在可以继续使用。',
+    resetUsage: '84% -> 0% 已用',
+    warningHeadline: 'Antigravity (user@gmail.com) — Gemini 5-hour 已达 80%',
+    warningLead: '使用量已超过 80% 预警阈值。',
+    warningUsage: '82% 已用 (18% 剩余)',
+    exhaustedHeadline: 'Codex (user@gmail.com) — Session 额度已用尽！',
+    exhaustedLead: '额度已达 100%（剩余 0%）。',
+    exhaustedUsage: '100% 已用 (0% 剩余)',
+    accountLabel: '账号',
+    windowLabel: '周期',
+    usageLabel: '用量',
+    resetLabel: '下次重置',
+    resetsAtLabel: '重置时间'
+  },
+  ja: {
+    resetHeadline: 'Codex (user@gmail.com) — Session クォータがリセットされました！',
+    resetLead: 'クォータが回復し、再度利用できます。',
+    resetUsage: '84% -> 0% 使用済み',
+    warningHeadline: 'Antigravity (user@gmail.com) — Gemini 5-hour が 80% に到達',
+    warningLead: '使用率が 80% の警告しきい値を超えました。',
+    warningUsage: '82% 使用済み (18% 残り)',
+    exhaustedHeadline: 'Codex (user@gmail.com) — Session クォータを使い切りました！',
+    exhaustedLead: 'クォータが 100% に達しました（残り 0%）。',
+    exhaustedUsage: '100% 使用済み (0% 残り)',
+    accountLabel: 'アカウント',
+    windowLabel: 'ウィンドウ',
+    usageLabel: '使用状況',
+    resetLabel: '次回リセット',
+    resetsAtLabel: 'リセット時刻'
+  },
+  ko: {
+    resetHeadline: 'Codex (user@gmail.com) — Session 할당량이 초기화되었습니다!',
+    resetLead: '할당량이 갱신되어 다시 사용할 수 있습니다.',
+    resetUsage: '84% -> 0% 사용',
+    warningHeadline: 'Antigravity (user@gmail.com) — Gemini 5-hour 사용량 80% 도달',
+    warningLead: '사용량이 80% 경고 기준을 초과했습니다.',
+    warningUsage: '82% 사용 (18% 남음)',
+    exhaustedHeadline: 'Codex (user@gmail.com) — Session 할당량이 소진되었습니다!',
+    exhaustedLead: '할당량이 100% 소진되었습니다 (0% 남음).',
+    exhaustedUsage: '100% 사용 (0% 남음)',
+    accountLabel: '계정',
+    windowLabel: '윈도우',
+    usageLabel: '사용량',
+    resetLabel: '다음 초기화',
+    resetsAtLabel: '초기화 시각'
+  }
+});
+
+function resolvePreviewNotificationLanguage(rawLang) {
+  const candidate = String(rawLang || '').trim();
+  if (candidate && candidate !== 'auto' && NOTIFICATION_PREVIEW_COPY[candidate]) {
+    return candidate;
+  }
+  const appLang = String(state.locale || '').trim();
+  if (NOTIFICATION_PREVIEW_COPY[appLang]) return appLang;
+  return 'en';
+}
+
+function formatPreviewTime(timeZone) {
+  const sampleDate = new Date(Date.now() + 3 * 3600_000);
+  const resolvedTz = timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: resolvedTz,
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+      timeZoneName: 'shortOffset'
+    });
+    const parts = formatter.formatToParts(sampleDate);
+    const byType = {};
+    for (const part of parts) {
+      if (part.type !== 'literal') byType[part.type] = part.value;
+    }
+    const tzName = resolvedTz.toUpperCase() === 'UTC' ? 'UTC' : (byType.timeZoneName || resolvedTz);
+    return `${byType.month} ${byType.day}, ${byType.hour}:${byType.minute} ${byType.dayPeriod || ''} (${tzName})`.replace(/\s+\(/, ' (');
+  } catch (_) {
+    return 'Dec 24, 5:00 PM (UTC)';
+  }
+}
+
+function renderNotificationPreview() {
+  const resetColor = NOTIFICATION_PREVIEW_COLORS[els.notificationsColorResetInput?.value] || NOTIFICATION_PREVIEW_COLORS.green;
+  const warningColor = NOTIFICATION_PREVIEW_COLORS[els.notificationsColorWarningInput?.value] || NOTIFICATION_PREVIEW_COLORS.yellow;
+  const exhaustedColor = NOTIFICATION_PREVIEW_COLORS[els.notificationsColorExhaustedInput?.value] || NOTIFICATION_PREVIEW_COLORS.red;
+
+  if (els.notificationsColorResetDot) els.notificationsColorResetDot.style.background = resetColor.hex;
+  if (els.notificationsColorWarningDot) els.notificationsColorWarningDot.style.background = warningColor.hex;
+  if (els.notificationsColorExhaustedDot) els.notificationsColorExhaustedDot.style.background = exhaustedColor.hex;
+
+  const bodyEl = els.notificationsPreviewBody;
+  if (!bodyEl) return;
+
+  const mode = state.notificationsPreviewMode || 'reset';
+  const lang = resolvePreviewNotificationLanguage(els.notificationsLanguageInput?.value);
+  const copy = NOTIFICATION_PREVIEW_COPY[lang] || NOTIFICATION_PREVIEW_COPY.en;
+  const includeLogo = els.notificationsIncludeLogoInput ? els.notificationsIncludeLogoInput.checked : true;
+  const tz = String(els.notificationsTimeZoneInput?.value || '').trim();
+
+  const colorInfo = mode === 'exhausted' ? exhaustedColor : (mode === 'warning' ? warningColor : resetColor);
+  const isAntigravity = mode === 'warning';
+
+  if (els.notificationsPreviewBanner) {
+    els.notificationsPreviewBanner.classList.toggle('hidden', !includeLogo);
+    els.notificationsPreviewBanner.style.setProperty('--preview-accent', colorInfo.hex);
+  }
+  if (els.notificationsPreviewLogo) {
+    els.notificationsPreviewLogo.src = isAntigravity
+      ? '../../../assets/notification-icons/antigravity.png'
+      : '../../../assets/notification-icons/codex.png';
+  }
+  if (els.notificationsPreviewProvider) {
+    els.notificationsPreviewProvider.textContent = isAntigravity ? 'Antigravity' : 'ChatGPT / Codex';
+  }
+  if (els.notificationsPreviewOrb) {
+    els.notificationsPreviewOrb.style.background = colorInfo.hex;
+  }
+
+  const headline = mode === 'exhausted'
+    ? copy.exhaustedHeadline
+    : (mode === 'warning' ? copy.warningHeadline : copy.resetHeadline);
+  const lead = mode === 'exhausted'
+    ? copy.exhaustedLead
+    : (mode === 'warning' ? copy.warningLead : copy.resetLead);
+  const bar = mode === 'exhausted'
+    ? '██████████ 100%'
+    : (mode === 'warning' ? '████████░░ 82%' : '░░░░░░░░░░ 0%');
+  const usage = mode === 'exhausted'
+    ? copy.exhaustedUsage
+    : (mode === 'warning' ? copy.warningUsage : copy.resetUsage);
+  const accountVal = isAntigravity ? 'user@gmail.com (Pro)' : 'user@gmail.com (Plus)';
+  const windowVal = isAntigravity ? 'Gemini 5-hour (session)' : 'Session (session)';
+  const resetRowLabel = mode === 'reset' ? copy.resetLabel : copy.resetsAtLabel;
+
+  bodyEl.replaceChildren();
+  const h = document.createElement('div');
+  h.className = 'notifications-preview-headline';
+  h.textContent = `${colorInfo.emoji} ${headline}`;
+  const l = document.createElement('div');
+  l.className = 'notifications-preview-lead';
+  l.textContent = lead;
+  const b = document.createElement('div');
+  b.className = 'notifications-preview-bar';
+  b.textContent = bar;
+  bodyEl.append(h, l, b);
+
+  const previewRows = [
+    ['👤', copy.accountLabel, accountVal],
+    ['🪟', copy.windowLabel, windowVal],
+    ['📊', copy.usageLabel, usage],
+    ['🕒', resetRowLabel, formatPreviewTime(tz)]
+  ];
+  for (const [icon, label, value] of previewRows) {
+    const line = document.createElement('div');
+    line.className = 'notifications-preview-line';
+    const labelSpan = document.createElement('span');
+    labelSpan.className = 'notifications-preview-line-label';
+    labelSpan.textContent = `${icon} ${label}:`;
+    const valSpan = document.createElement('span');
+    valSpan.textContent = value;
+    line.append(labelSpan, valSpan);
+    bodyEl.appendChild(line);
+  }
+}
+
 function notificationSharedConfigSignature(cfg) {
   if (!cfg) return '';
   const recipients = Array.isArray(cfg.recipients)
@@ -16402,6 +16643,13 @@ function notificationSharedConfigSignature(cfg) {
   return JSON.stringify({
     enabled: Boolean(cfg.enabled),
     timeZone: String(cfg.timeZone || '').trim(),
+    language: String(cfg.language || 'auto').trim() || 'auto',
+    includeLogo: cfg.includeLogo !== false,
+    statusColors: {
+      reset: String(cfg.statusColors?.reset || 'green'),
+      warning: String(cfg.statusColors?.warning || 'yellow'),
+      exhausted: String(cfg.statusColors?.exhausted || 'red')
+    },
     notifyOnReset: cfg.notifyOnReset !== false,
     notifyOnThreshold: Boolean(cfg.notifyOnThreshold),
     usageThresholds,
@@ -16549,6 +16797,7 @@ function updateNotificationDynamicCopy() {
     const currentSelection = els.notificationsTimeZoneInput.value;
     populateNotificationTimeZoneOptions(currentSelection);
   }
+  renderNotificationPreview();
   renderSettingsSummaries();
 }
 
@@ -16585,6 +16834,21 @@ function hydrateNotificationForm(cfg) {
   if (!cfg || !els.notificationsEnabledInput) return;
   els.notificationsEnabledInput.checked = Boolean(cfg.enabled);
   populateNotificationTimeZoneOptions(cfg.timeZone || '');
+  if (els.notificationsLanguageInput) {
+    els.notificationsLanguageInput.value = cfg.language || 'auto';
+  }
+  if (els.notificationsIncludeLogoInput) {
+    els.notificationsIncludeLogoInput.checked = cfg.includeLogo !== false;
+  }
+  if (els.notificationsColorResetInput) {
+    els.notificationsColorResetInput.value = cfg.statusColors?.reset || 'green';
+  }
+  if (els.notificationsColorWarningInput) {
+    els.notificationsColorWarningInput.value = cfg.statusColors?.warning || 'yellow';
+  }
+  if (els.notificationsColorExhaustedInput) {
+    els.notificationsColorExhaustedInput.value = cfg.statusColors?.exhausted || 'red';
+  }
   els.notificationsNotifyOnResetInput.checked = cfg.notifyOnReset !== false;
   if (els.notificationsNotifyOnThresholdInput) {
     els.notificationsNotifyOnThresholdInput.checked = Boolean(cfg.notifyOnThreshold);
@@ -16662,6 +16926,13 @@ function readNotificationFormPayload() {
   const config = {
     enabled: Boolean(els.notificationsEnabledInput?.checked),
     timeZone: String(els.notificationsTimeZoneInput?.value || '').trim(),
+    language: String(els.notificationsLanguageInput?.value || 'auto').trim() || 'auto',
+    includeLogo: els.notificationsIncludeLogoInput ? Boolean(els.notificationsIncludeLogoInput.checked) : true,
+    statusColors: {
+      reset: String(els.notificationsColorResetInput?.value || 'green'),
+      warning: String(els.notificationsColorWarningInput?.value || 'yellow'),
+      exhausted: String(els.notificationsColorExhaustedInput?.value || 'red')
+    },
     notifyOnReset: Boolean(els.notificationsNotifyOnResetInput?.checked),
     notifyOnThreshold: Boolean(els.notificationsNotifyOnThresholdInput?.checked),
     usageThresholds: String(els.notificationsUsageThresholdsInput?.value || ''),
@@ -16894,6 +17165,11 @@ function setupNotificationSettingsUI() {
   const trackedInputs = [
     els.notificationsEnabledInput,
     els.notificationsTimeZoneInput,
+    els.notificationsLanguageInput,
+    els.notificationsIncludeLogoInput,
+    els.notificationsColorResetInput,
+    els.notificationsColorWarningInput,
+    els.notificationsColorExhaustedInput,
     els.notificationsNotifyOnResetInput,
     els.notificationsNotifyOnThresholdInput,
     els.notificationsUsageThresholdsInput,
@@ -16931,6 +17207,18 @@ function setupNotificationSettingsUI() {
     el.addEventListener(eventName, () => {
       markDirty();
       syncNotificationVisibility();
+      renderNotificationPreview();
+    });
+  }
+
+  for (const tab of document.querySelectorAll('[data-notifications-preview-mode]')) {
+    tab.addEventListener('click', () => {
+      const mode = tab.getAttribute('data-notifications-preview-mode') || 'reset';
+      state.notificationsPreviewMode = mode;
+      for (const peer of document.querySelectorAll('[data-notifications-preview-mode]')) {
+        peer.classList.toggle('is-active', peer === tab);
+      }
+      renderNotificationPreview();
     });
   }
 

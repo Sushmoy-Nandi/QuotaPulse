@@ -1,8 +1,9 @@
 'use strict';
 
 // Worker-safe Telegram Bot API notification sender.
-// Zero Node built-ins; posts plain text via sendMessage and scrubs bot tokens
-// from every error, diagnostic entry, and log line.
+// Zero Node built-ins; posts formatted HTML alerts with optional branded
+// provider header photos (sendPhoto -> sendMessage automatic fallback) and
+// scrubs bot tokens from every error, diagnostic entry, and log line.
 
 const {
   validateTelegramBotToken,
@@ -14,7 +15,9 @@ const DEFAULT_TELEGRAM_API_BASE = 'https://api.telegram.org';
 const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_CHAT_IDS = 50;
 const MAX_MESSAGE_LENGTH = 4096;
+const MAX_PHOTO_CAPTION_LENGTH = 1024;
 const MAX_SNIPPET_LENGTH = 256;
+const ALLOWED_PARSE_MODES = new Set(['HTML', 'Markdown', 'MarkdownV2']);
 
 function redactTelegramSecret(value, botToken = '') {
   let text = String(value === null || value === undefined ? '' : value);
@@ -130,6 +133,24 @@ function resolveApiBaseUrl(rawBase) {
   return { ok: true, url: check.url.replace(/\/+$/, '') };
 }
 
+function resolvePhotoUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return '';
+  const check = validateWebhookUrl(rawUrl);
+  return check.ok ? check.url : '';
+}
+
+function normalizeParseMode(rawMode) {
+  if (typeof rawMode !== 'string') return '';
+  const trimmed = rawMode.trim();
+  return ALLOWED_PARSE_MODES.has(trimmed) ? trimmed : '';
+}
+
+function clampText(raw, maxLength) {
+  const text = String(raw === null || raw === undefined ? '' : raw).trim();
+  if (!text) return '';
+  return text.length > maxLength ? `${text.slice(0, maxLength - 3)}...` : text;
+}
+
 function createTelegramSender(config, options = {}) {
   const fetchImpl = options.fetch || (typeof globalThis.fetch === 'function' ? globalThis.fetch : null);
   const botToken = typeof options.botToken === 'string' ? options.botToken.trim() : '';
@@ -140,21 +161,15 @@ function createTelegramSender(config, options = {}) {
   const baseCheck = resolveApiBaseUrl(options.apiBaseUrl);
   const cfg = extractTelegramConfig(config);
 
-  async function postToChat(endpoint, safeEndpoint, chatId, text, silent, diagnostics) {
+  async function postJson(endpoint, safeEndpoint, chatId, body, diagnostics) {
     const { signal, cleanup } = createTimeoutSignal(timeoutMs);
-    const body = {
-      chat_id: chatId,
-      text,
-      disable_web_page_preview: true,
-      ...(silent ? { disable_notification: true } : {})
-    };
     diagnostics.push(`POST ${safeEndpoint} (chat_id=${chatId})`);
     try {
       const response = await fetchImpl(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'User-Agent': 'Token-Monitor'
+          'User-Agent': 'QuotaPulse'
         },
         body: JSON.stringify(body),
         credentials: 'omit',
@@ -191,7 +206,83 @@ function createTelegramSender(config, options = {}) {
     }
   }
 
-  async function sendMessage({ chatIds, text, disableNotification } = {}) {
+  async function sendToSingleChat({
+    chatId,
+    plainText,
+    formattedText,
+    parseMode,
+    photoUrl,
+    silent,
+    diagnostics
+  }) {
+    const sendPhotoEndpoint = `${baseCheck.url}/bot${botToken}/sendPhoto`;
+    const safeSendPhotoEndpoint = `${baseCheck.url}/bot[REDACTED]/sendPhoto`;
+    const sendMessageEndpoint = `${baseCheck.url}/bot${botToken}/sendMessage`;
+    const safeSendMessageEndpoint = `${baseCheck.url}/bot[REDACTED]/sendMessage`;
+
+    const canSendPhoto = Boolean(photoUrl) && formattedText.length <= MAX_PHOTO_CAPTION_LENGTH;
+    if (canSendPhoto) {
+      const photoBody = {
+        chat_id: chatId,
+        photo: photoUrl,
+        caption: formattedText,
+        ...(parseMode ? { parse_mode: parseMode } : {}),
+        ...(silent ? { disable_notification: true } : {})
+      };
+      const photoRes = await postJson(sendPhotoEndpoint, safeSendPhotoEndpoint, chatId, photoBody, diagnostics);
+      if (photoRes.ok) {
+        return photoRes;
+      }
+      // Fall back to sendMessage only for photo/caption-specific client errors
+      // (e.g., Telegram unable to fetch the banner URL or caption rejected);
+      // fail fast on auth (401/403), rate-limit (429), 5xx, or network errors
+      // so Hub/Worker retry backoff runs cleanly without doubling traffic.
+      const photoSpecificFailure = photoRes.status === 400
+        || photoRes.status === 404
+        || photoRes.status === 413
+        || photoRes.status === 415;
+      if (!photoSpecificFailure) {
+        return photoRes;
+      }
+      diagnostics.push(`Falling back to sendMessage for chat_id=${chatId}`);
+    }
+
+    const messageText = clampText(formattedText, MAX_MESSAGE_LENGTH);
+    const msgBody = {
+      chat_id: chatId,
+      text: messageText,
+      disable_web_page_preview: true,
+      ...(parseMode ? { parse_mode: parseMode } : {}),
+      ...(silent ? { disable_notification: true } : {})
+    };
+    const msgRes = await postJson(sendMessageEndpoint, safeSendMessageEndpoint, chatId, msgBody, diagnostics);
+    if (msgRes.ok || !parseMode || !plainText || plainText === formattedText) {
+      return msgRes;
+    }
+
+    // Last-resort plain-text fallback if Telegram rejected HTML entity markup.
+    if (msgRes.status === 400 && /parse entities/i.test(msgRes.error)) {
+      diagnostics.push(`Retrying plain-text sendMessage for chat_id=${chatId}`);
+      const fallbackBody = {
+        chat_id: chatId,
+        text: clampText(plainText, MAX_MESSAGE_LENGTH),
+        disable_web_page_preview: true,
+        ...(silent ? { disable_notification: true } : {})
+      };
+      return postJson(sendMessageEndpoint, safeSendMessageEndpoint, chatId, fallbackBody, diagnostics);
+    }
+
+    return msgRes;
+  }
+
+  async function sendMessage({
+    chatIds,
+    text,
+    html,
+    parseMode,
+    photoUrl,
+    disableNotification
+  } = {}) {
     const diagnostics = [];
     if (!fetchImpl) {
       return {
@@ -259,8 +350,14 @@ function createTelegramSender(config, options = {}) {
       };
     }
 
-    const rawText = String(text === null || text === undefined ? '' : text).trim();
-    if (!rawText) {
+    const plainText = String(text === null || text === undefined ? '' : text).trim();
+    const htmlText = typeof html === 'string' ? html.trim() : '';
+    const resolvedParseMode = htmlText
+      ? (normalizeParseMode(parseMode) || 'HTML')
+      : normalizeParseMode(parseMode);
+    const formattedText = htmlText || plainText;
+
+    if (!formattedText) {
       return {
         ok: false,
         partialFailure: false,
@@ -272,15 +369,11 @@ function createTelegramSender(config, options = {}) {
         diagnostics: ['Telegram message text is required']
       };
     }
-    const messageText = rawText.length > MAX_MESSAGE_LENGTH
-      ? `${rawText.slice(0, MAX_MESSAGE_LENGTH - 3)}...`
-      : rawText;
+
+    const validPhotoUrl = resolvePhotoUrl(photoUrl);
     const silent = disableNotification !== undefined
       ? Boolean(disableNotification)
       : cfg.disableNotification;
-
-    const endpoint = `${baseCheck.url}/bot${botToken}/sendMessage`;
-    const safeEndpoint = `${baseCheck.url}/bot[REDACTED]/sendMessage`;
 
     let sentCount = 0;
     let failedCount = 0;
@@ -289,7 +382,15 @@ function createTelegramSender(config, options = {}) {
     let lastError = '';
 
     for (const chatId of chatIdsCheck.chatIds) {
-      const res = await postToChat(endpoint, safeEndpoint, chatId, messageText, silent, diagnostics);
+      const res = await sendToSingleChat({
+        chatId,
+        plainText: plainText || formattedText,
+        formattedText,
+        parseMode: resolvedParseMode,
+        photoUrl: validPhotoUrl,
+        silent,
+        diagnostics
+      });
       lastStatus = res.status;
       if (res.ok) {
         sentCount += 1;
@@ -333,6 +434,8 @@ function createTelegramSender(config, options = {}) {
 module.exports = {
   DEFAULT_TELEGRAM_API_BASE,
   DEFAULT_TIMEOUT_MS,
+  MAX_MESSAGE_LENGTH,
+  MAX_PHOTO_CAPTION_LENGTH,
   createTelegramSender,
   redactTelegramSecret
 };

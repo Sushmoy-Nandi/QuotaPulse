@@ -7878,6 +7878,148 @@ html.native-liquid-glass .view-switcher-menu-item { border-radius: 9px; }
   border-color: rgba(var(--red-rgb), 0.4);
   color: var(--red);
 }
+.notifications-color-grid {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+.notifications-color-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.notifications-color-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+  background: #22c55e;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.08);
+}
+.notifications-preview-box {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.notifications-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.notifications-preview-title {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.notifications-preview-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.notifications-preview-tab {
+  min-height: 22px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.notifications-preview-tab:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+.notifications-preview-tab.is-active {
+  border-color: rgba(var(--accent-rgb), 0.56);
+  background: rgba(var(--accent-rgb), 0.14);
+  color: var(--text);
+}
+.notifications-preview-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgb(var(--sunken-rgb));
+}
+.notifications-preview-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px 10px 14px;
+  background: #121418;
+  border-left: 4px solid var(--preview-accent, #22c55e);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.notifications-preview-logo {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  flex: 0 0 auto;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  object-fit: cover;
+}
+.notifications-preview-banner-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.notifications-preview-provider {
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.notifications-preview-brand {
+  color: rgba(203, 213, 225, 0.7);
+  font-size: 10px;
+  line-height: 1.25;
+}
+.notifications-preview-orb {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+  background: var(--preview-accent, #22c55e);
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.06);
+}
+.notifications-preview-body {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.notifications-preview-headline {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+.notifications-preview-lead {
+  color: var(--muted);
+  font-style: italic;
+}
+.notifications-preview-bar {
+  margin: 4px 0;
+  font-family: var(--mono-font, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 11px;
+  color: var(--text);
+}
+.notifications-preview-line {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.notifications-preview-line-label {
+  font-weight: 600;
+  color: var(--text);
+}
 
 /* One rule for hiding. Before this, each hidden thing carried its own
    `display: none` and a new one that forgot simply stayed on screen — a trap

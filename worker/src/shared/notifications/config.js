@@ -18,6 +18,13 @@ const EMAIL_TRANSPORTS = Object.freeze(['smtp', 'api']);
 const SMTP_PROTOCOLS = Object.freeze(['auto', 'tls', 'starttls', 'none']);
 const DELIVERY_MODES = Object.freeze(['bcc', 'individual']);
 const EMAIL_API_PROVIDERS = Object.freeze(['resend', 'custom']);
+const NOTIFICATION_LANGUAGES = Object.freeze(['auto', 'en', 'bn', 'zh-TW', 'zh-CN', 'ja', 'ko']);
+const STATUS_COLOR_KEYS = Object.freeze(['green', 'yellow', 'orange', 'red', 'blue', 'purple']);
+const DEFAULT_STATUS_COLORS = Object.freeze({
+  reset: 'green',
+  warning: 'yellow',
+  exhausted: 'red'
+});
 const DEFAULT_RESEND_URL = 'https://api.resend.com/emails';
 const MAX_RECIPIENTS = 100;
 const MAX_TELEGRAM_CHAT_IDS = 50;
@@ -32,6 +39,9 @@ const DEFAULT_BURN_RATE_LEAD_MINUTES = 60;
 const DEFAULT_NOTIFICATION_CONFIG = Object.freeze({
   enabled: false,
   timeZone: '',
+  language: 'auto',
+  includeLogo: true,
+  statusColors: DEFAULT_STATUS_COLORS,
   notifyOnReset: true,
   notifyOnThreshold: false,
   usageThresholds: DEFAULT_USAGE_THRESHOLDS,
@@ -244,6 +254,54 @@ function normalizeNotificationTimeZone(value) {
   return validateNotificationTimeZone(trimmed) ? trimmed : '';
 }
 
+function matchNotificationLanguage(value) {
+  if (typeof value !== 'string') return '';
+  const lower = value.trim().toLowerCase().replace(/_/g, '-');
+  if (!lower || lower === 'auto') return 'auto';
+  if (lower === 'bn' || lower.startsWith('bn-')) return 'bn';
+  if (lower === 'en' || lower.startsWith('en-')) return 'en';
+  if (lower === 'ja' || lower.startsWith('ja-')) return 'ja';
+  if (lower === 'ko' || lower.startsWith('ko-')) return 'ko';
+  if (
+    lower === 'zh-tw'
+    || lower === 'zh-hk'
+    || lower === 'zh-mo'
+    || lower.startsWith('zh-hant')
+  ) {
+    return 'zh-TW';
+  }
+  if (lower === 'zh' || lower === 'zh-cn' || lower === 'zh-sg' || lower.startsWith('zh-hans') || lower.startsWith('zh-')) {
+    return 'zh-CN';
+  }
+  return '';
+}
+
+function validateNotificationLanguage(value) {
+  if (value === undefined || value === null || value === '') return true;
+  if (typeof value !== 'string') return false;
+  return Boolean(matchNotificationLanguage(value));
+}
+
+function normalizeNotificationLanguage(value) {
+  if (typeof value !== 'string') return DEFAULT_NOTIFICATION_CONFIG.language;
+  return matchNotificationLanguage(value) || DEFAULT_NOTIFICATION_CONFIG.language;
+}
+
+function validateStatusColorKey(value) {
+  if (value === undefined || value === null || value === '') return true;
+  if (typeof value !== 'string') return false;
+  return STATUS_COLOR_KEYS.includes(value.trim().toLowerCase());
+}
+
+function normalizeStatusColors(input) {
+  const raw = isPlainObject(input) ? input : {};
+  return {
+    reset: normalizeEnum(raw.reset, STATUS_COLOR_KEYS, DEFAULT_STATUS_COLORS.reset),
+    warning: normalizeEnum(raw.warning, STATUS_COLOR_KEYS, DEFAULT_STATUS_COLORS.warning),
+    exhausted: normalizeEnum(raw.exhausted, STATUS_COLOR_KEYS, DEFAULT_STATUS_COLORS.exhausted)
+  };
+}
+
 function parseUsageThresholds(value, fallback = DEFAULT_USAGE_THRESHOLDS) {
   if (value === undefined || value === null) {
     return [...fallback];
@@ -454,6 +512,9 @@ function normalizeNotificationConfig(input) {
   return {
     enabled: Boolean(raw.enabled),
     timeZone: normalizeNotificationTimeZone(raw.timeZone),
+    language: normalizeNotificationLanguage(raw.language),
+    includeLogo: raw.includeLogo !== undefined ? Boolean(raw.includeLogo) : DEFAULT_NOTIFICATION_CONFIG.includeLogo,
+    statusColors: normalizeStatusColors(raw.statusColors),
     notifyOnReset: raw.notifyOnReset !== undefined ? Boolean(raw.notifyOnReset) : true,
     notifyOnThreshold: Boolean(raw.notifyOnThreshold),
     usageThresholds: parseUsageThresholds(raw.usageThresholds, DEFAULT_USAGE_THRESHOLDS),
@@ -683,6 +744,27 @@ function validateNotificationConfigInput(input) {
     }
   }
 
+  if (raw.language !== undefined && raw.language !== null && raw.language !== '') {
+    if (!validateNotificationLanguage(raw.language)) {
+      errors.push({
+        field: 'language',
+        message: `Invalid notification language: ${String(raw.language)}`
+      });
+    }
+  }
+
+  if (isPlainObject(raw.statusColors)) {
+    for (const key of ['reset', 'warning', 'exhausted']) {
+      const val = raw.statusColors[key];
+      if (val !== undefined && val !== null && val !== '' && !validateStatusColorKey(val)) {
+        errors.push({
+          field: `statusColors.${key}`,
+          message: `Invalid status color for ${key}: ${String(val)}`
+        });
+      }
+    }
+  }
+
   return {
     ok: errors.length === 0,
     errors,
@@ -768,10 +850,20 @@ function notificationConfigFromEnv(env = {}) {
   const telegramEnabled = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_TELEGRAM);
   const webhookEnabled = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_WEBHOOK);
   const telegramSilent = parseEnvBoolean(source.TOKEN_MONITOR_TELEGRAM_SILENT);
+  const includeLogo = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_INCLUDE_LOGO);
+
+  const envStatusColors = {
+    ...(source.TOKEN_MONITOR_NOTIFY_COLOR_RESET !== undefined ? { reset: source.TOKEN_MONITOR_NOTIFY_COLOR_RESET } : {}),
+    ...(source.TOKEN_MONITOR_NOTIFY_COLOR_WARNING !== undefined ? { warning: source.TOKEN_MONITOR_NOTIFY_COLOR_WARNING } : {}),
+    ...(source.TOKEN_MONITOR_NOTIFY_COLOR_EXHAUSTED !== undefined ? { exhausted: source.TOKEN_MONITOR_NOTIFY_COLOR_EXHAUSTED } : {})
+  };
 
   const config = normalizeNotificationConfig({
     ...(enabled !== undefined ? { enabled } : {}),
     ...(source.TOKEN_MONITOR_NOTIFY_TIMEZONE !== undefined ? { timeZone: source.TOKEN_MONITOR_NOTIFY_TIMEZONE } : {}),
+    ...(source.TOKEN_MONITOR_NOTIFY_LANGUAGE !== undefined ? { language: source.TOKEN_MONITOR_NOTIFY_LANGUAGE } : {}),
+    ...(includeLogo !== undefined ? { includeLogo } : {}),
+    ...(Object.keys(envStatusColors).length > 0 ? { statusColors: envStatusColors } : {}),
     ...(notifyOnReset !== undefined ? { notifyOnReset } : {}),
     ...(notifyOnThreshold !== undefined ? { notifyOnThreshold } : {}),
     ...(source.TOKEN_MONITOR_NOTIFY_THRESHOLDS !== undefined ? { usageThresholds: source.TOKEN_MONITOR_NOTIFY_THRESHOLDS } : {}),
@@ -837,13 +929,18 @@ module.exports = {
   DEFAULT_NOTIFICATION_CONFIG,
   DEFAULT_PRE_RESET_MIN_REMAINING_PERCENT,
   DEFAULT_PRE_RESET_MINUTES,
+  DEFAULT_STATUS_COLORS,
   DEFAULT_USAGE_THRESHOLDS,
   NOTIFICATION_CREDENTIAL_PATHS,
+  NOTIFICATION_LANGUAGES,
+  STATUS_COLOR_KEYS,
   detectorOptionsFromConfig,
   emptyNotificationDocument,
   hasActiveAlertTriggers,
   isStaleNotificationWrite,
   normalizeNotificationConfig,
+  normalizeNotificationLanguage,
+  normalizeStatusColors,
   notificationConfigFromEnv,
   notificationDocument,
   parseRecipients,
@@ -852,7 +949,9 @@ module.exports = {
   redactNotificationConfig,
   validateEmailAddress,
   validateNotificationConfigInput,
+  validateNotificationLanguage,
   validateNotificationTimeZone,
+  validateStatusColorKey,
   validateTelegramBotToken,
   validateTelegramChatId,
   validateWebhookUrl

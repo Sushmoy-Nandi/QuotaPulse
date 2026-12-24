@@ -582,8 +582,9 @@ test('POST /api/notifications/test exercises webhook, email, and telegram channe
     assert.equal(calls[0].body.event, 'test');
     assert.equal(calls[1].url, 'https://email-api.example/send');
     assert.deepEqual(calls[1].body.bcc, ['override@example.com']);
-    assert.equal(calls[2].url, `https://api.telegram.org/bot${botToken}/sendMessage`);
+    assert.equal(calls[2].url, `https://api.telegram.org/bot${botToken}/sendPhoto`);
     assert.equal(calls[2].body.chat_id, '-1001234567890');
+    assert.match(calls[2].body.photo, /notification-banners\/quotapulse-green\.jpg$/);
   } finally {
     await hub.stop();
     fs.rmSync(dataFile, { force: true });
@@ -956,9 +957,10 @@ test('Telegram-only Hub configuration dispatches quota resets to Telegram and ke
     await hub.flushNotifications();
 
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, `https://api.telegram.org/bot${botToken}/sendMessage`);
+    assert.equal(calls[0].url, `https://api.telegram.org/bot${botToken}/sendPhoto`);
     assert.equal(calls[0].body.chat_id, '123456789');
-    assert.match(calls[0].body.text, /Claude/);
+    assert.match(calls[0].body.photo, /notification-banners\/claude-green\.jpg$/);
+    assert.match(calls[0].body.caption, /Claude/);
 
     const disk = fs.readFileSync(dataFile, 'utf8');
     assert.doesNotMatch(disk, /123456789:AAH/);
@@ -1007,8 +1009,9 @@ test('Hub dispatches usage threshold alerts to Telegram even when notifyOnReset 
     await hub.flushNotifications();
 
     assert.equal(calls.length, 1);
-    assert.match(calls[0].body.text, /reached 80%/);
-    assert.match(calls[0].body.text, /85% used \(15% left\)/);
+    assert.match(calls[0].body.photo, /notification-banners\/claude-yellow\.jpg$/);
+    assert.match(calls[0].body.caption, /reached 80%/);
+    assert.match(calls[0].body.caption, /85% used \(15% left\)/);
   } finally {
     await hub.stop();
     fs.rmSync(dataFile, { force: true });

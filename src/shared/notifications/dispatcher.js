@@ -48,6 +48,8 @@ function createNotificationDispatcher({
   fetch,
   createSmtpSender = null,
   onDesktopNotify = null,
+  appLocale = '',
+  assetBaseUrl = '',
   logger = null,
   now = Date.now
 } = {}) {
@@ -115,9 +117,21 @@ function createNotificationDispatcher({
     rebuildSenders();
   }
 
+  function currentFormatOptions() {
+    const resolvedAppLocale = typeof appLocale === 'function' ? appLocale() : appLocale;
+    return {
+      timeZone: currentConfig.timeZone,
+      language: currentConfig.language,
+      statusColors: currentConfig.statusColors,
+      includeLogo: currentConfig.includeLogo,
+      ...(resolvedAppLocale ? { appLocale: resolvedAppLocale } : {}),
+      ...(assetBaseUrl ? { assetBaseUrl } : {})
+    };
+  }
+
   async function runDesktopChannel(event) {
     try {
-      const desktopPayload = formatResetDesktopNotification(event, { timeZone: currentConfig.timeZone });
+      const desktopPayload = formatResetDesktopNotification(event, currentFormatOptions());
       const outcome = await onDesktopNotify(desktopPayload, event);
       if (outcome === false) {
         return { ok: false, error: 'Desktop notification rejected' };
@@ -135,13 +149,14 @@ function createNotificationDispatcher({
     if (currentConfig.recipients.length === 0) {
       return { ok: false, error: 'No notification recipients configured' };
     }
-    const { subject, text } = formatResetEmail(event, { timeZone: currentConfig.timeZone });
+    const { subject, text, html } = formatResetEmail(event, currentFormatOptions());
     try {
       if (currentConfig.emailTransport === 'api') {
         const res = await emailApiSender.send({
           to: currentConfig.recipients,
           subject,
           text,
+          html,
           deliveryMode: currentConfig.emailApi.deliveryMode
         });
         return { ok: Boolean(res?.ok), error: res?.ok ? '' : String(res?.error || 'Email API delivery failed') };
@@ -153,6 +168,7 @@ function createNotificationDispatcher({
         to: currentConfig.recipients,
         subject,
         text,
+        html,
         deliveryMode: currentConfig.smtp.deliveryMode
       });
       return { ok: Boolean(res?.ok), error: res?.ok ? '' : String(res?.error || 'SMTP delivery failed') };
@@ -165,11 +181,14 @@ function createNotificationDispatcher({
     if (currentConfig.telegram.chatIds.length === 0) {
       return { ok: false, error: 'No Telegram chat IDs configured' };
     }
-    const { text } = formatResetTelegramMessage(event, { timeZone: currentConfig.timeZone });
+    const { text, html, parseMode, photoUrl } = formatResetTelegramMessage(event, currentFormatOptions());
     try {
       const res = await telegramSender.send({
         chatIds: currentConfig.telegram.chatIds,
         text,
+        html,
+        parseMode,
+        photoUrl,
         disableNotification: currentConfig.telegram.disableNotification
       });
       return { ok: Boolean(res?.ok), error: res?.ok ? '' : String(res?.error || 'Telegram delivery failed') };
@@ -183,7 +202,7 @@ function createNotificationDispatcher({
       return { ok: false, error: 'Webhook URL is not configured' };
     }
     try {
-      const payload = formatResetWebhookPayload(event, { timeZone: currentConfig.timeZone });
+      const payload = formatResetWebhookPayload(event, currentFormatOptions());
       const res = await webhookSender.send(payload);
       return {
         ok: Boolean(res?.ok),
@@ -301,12 +320,13 @@ function createNotificationDispatcher({
       };
     }
 
-    const { subject, text } = formatTestEmail(runtimeLabel, { timeZone: currentConfig.timeZone });
+    const { subject, text, html } = formatTestEmail(runtimeLabel, currentFormatOptions());
     if (currentConfig.emailTransport === 'api') {
       return emailApiSender.sendTest({
         to: targetRecipients,
         subject,
         text,
+        html,
         deliveryMode: currentConfig.emailApi.deliveryMode
       });
     }
@@ -326,6 +346,7 @@ function createNotificationDispatcher({
       to: targetRecipients,
       subject,
       text,
+      html,
       deliveryMode: currentConfig.smtp.deliveryMode
     });
   }
@@ -346,10 +367,13 @@ function createNotificationDispatcher({
         diagnostics: ['At least one valid Telegram chat ID is required']
       };
     }
-    const { text } = formatTestTelegramMessage(runtimeLabel, { timeZone: currentConfig.timeZone });
+    const { text, html, parseMode, photoUrl } = formatTestTelegramMessage(runtimeLabel, currentFormatOptions());
     return telegramSender.sendTest({
       chatIds: targetChatIds,
       text,
+      html,
+      parseMode,
+      photoUrl,
       disableNotification: currentConfig.telegram.disableNotification
     });
   }
@@ -363,7 +387,7 @@ function createNotificationDispatcher({
         error: 'Webhook URL is not configured'
       };
     }
-    const payload = formatTestWebhookPayload(runtimeLabel);
+    const payload = formatTestWebhookPayload(runtimeLabel, currentFormatOptions());
     return webhookSender.sendTest(payload);
   }
 
