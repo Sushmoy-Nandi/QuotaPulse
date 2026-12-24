@@ -14,8 +14,6 @@
 // when GET /api/health reports secretRequired: false), and all dynamic values
 // are inserted via DOM nodes + textContent (zero innerHTML).
 
-const { createRotationPlannerApi } = require('../rotationPlanner');
-
 const DEFAULT_TITLE = 'QuotaPulse';
 const DEFAULT_ASSET_BASE_URL = 'https://raw.githubusercontent.com/Sushmoy-Nandi/QuotaPulse/main/assets';
 const DEFAULT_ICON_URL = `${DEFAULT_ASSET_BASE_URL}/notification-icons/quotapulse.png`;
@@ -1294,7 +1292,500 @@ const DASHBOARD_CLIENT_JS = `(function () {
   const LANG_STORAGE_KEY = 'quotapulse_pwa_lang';
   const REFRESH_INTERVAL_MS = 30000;
   const RESUME_REFRESH_MIN_GAP_MS = 15000;
-  const RotationPlanner = (${createRotationPlannerApi.toString()})();
+  const RotationPlanner = (function () {
+    const ROTATION_INTENSITIES = Object.freeze({
+      light: Object.freeze({ id: 'light', drainRatePerHour: 20, fullSessionHours: 5 }),
+      balanced: Object.freeze({ id: 'balanced', drainRatePerHour: 100 / 3, fullSessionHours: 3 }),
+      heavy: Object.freeze({ id: 'heavy', drainRatePerHour: 50, fullSessionHours: 2 })
+    });
+    const PROVIDER_LABELS = Object.freeze({
+      claude: 'Claude',
+      codex: 'Codex',
+      opencode: 'OpenCode',
+      cursor: 'Cursor',
+      antigravity: 'Antigravity',
+      factory: 'Factory Droid',
+      kimi: 'Kimi',
+      grok: 'Grok',
+      copilot: 'GitHub Copilot',
+      zed: 'Zed',
+      commandcode: 'Command Code',
+      mimo: 'Xiaomi MiMo',
+      zai: 'GLM',
+      zaiteam: 'GLM Team',
+      kiro: 'Kiro',
+      workbuddy: 'WorkBuddy',
+      qoder: 'Qoder',
+      deepseek: 'DeepSeek',
+      openrouter: 'OpenRouter',
+      minimax: 'MiniMax',
+      volcengine: 'Volcengine Ark',
+      ollama: 'Ollama',
+      trae: 'Trae CN',
+      alibaba: 'Alibaba',
+      thirdparty: 'API'
+    });
+    const PROVIDER_SHORT_PREFIX = Object.freeze({
+      claude: 'Claude',
+      codex: 'Codex',
+      opencode: 'OpenCode',
+      cursor: 'Cursor',
+      antigravity: 'AG',
+      factory: 'Droid',
+      kimi: 'Kimi',
+      grok: 'Grok',
+      copilot: 'Copilot',
+      zed: 'Zed',
+      commandcode: 'CmdCode',
+      mimo: 'MiMo',
+      zai: 'GLM',
+      zaiteam: 'GLM Team',
+      kiro: 'Kiro',
+      workbuddy: 'WorkBuddy',
+      qoder: 'Qoder',
+      deepseek: 'DeepSeek',
+      openrouter: 'OpenRouter',
+      minimax: 'MiniMax',
+      volcengine: 'Ark',
+      ollama: 'Ollama',
+      trae: 'Trae',
+      alibaba: 'Alibaba',
+      thirdparty: 'API'
+    });
+    const PROVIDER_COLORS = Object.freeze({
+      antigravity: '#5b93f5',
+      claude: '#e07a5f',
+      codex: '#4da6a9',
+      cursor: '#9b8afb',
+      copilot: '#38bdf8',
+      opencode: '#4cc38a',
+      deepseek: '#60a5fa',
+      kimi: '#f59e0b',
+      zai: '#34d399',
+      zaiteam: '#10b981',
+      zed: '#f472b6',
+      openrouter: '#a78bfa',
+      minimax: '#fb923c',
+      grok: '#cbd5e1',
+      factory: '#facc15',
+      default: '#e07a5f'
+    });
+    const FALLBACK_ACCOUNT_COLORS = Object.freeze([
+      '#5b93f5', '#e07a5f', '#4da6a9', '#4cc38a', '#9b8afb', '#f59e0b', '#38bdf8', '#f472b6'
+    ]);
+    const MIN_USABLE_REMAINING_PCT = 5;
+    const CONTINUE_THRESHOLD_PCT = 15;
+    const URGENT_EXPIRY_WINDOW_MS = 3.5 * 3600000;
+    const MAX_SIMULATION_STEPS = 72;
+
+    function isObj(value) {
+      return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+    }
+    function clean(value) {
+      return String(value === null || value === undefined ? '' : value).trim();
+    }
+    function round2(value) {
+      return Math.round(value * 100) / 100;
+    }
+    function clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    }
+    function normPct(value) {
+      if (value === null || value === undefined || value === '' || typeof value === 'boolean') return null;
+      const n = Number(value);
+      return Number.isFinite(n) ? round2(clamp(n, 0, 100)) : null;
+    }
+    function providerLabel(provider) {
+      const id = clean(provider).toLowerCase();
+      if (!id) return 'Provider';
+      return PROVIDER_LABELS[id] || (id.charAt(0).toUpperCase() + id.slice(1));
+    }
+    function shortPrefix(provider) {
+      const id = clean(provider).toLowerCase();
+      if (!id) return 'AI';
+      return PROVIDER_SHORT_PREFIX[id] || providerLabel(id);
+    }
+    function accountDisplay(row) {
+      return clean(row && row.accountEmail) || clean(row && row.accountName) || clean(row && row.accountLabel) || 'Default';
+    }
+    function windowUsedPct(win) {
+      const explicit = normPct(win && win.usedPercent);
+      if (explicit !== null) return explicit;
+      const remExplicit = normPct(win && win.remainingPercent);
+      if (remExplicit !== null) return round2(100 - remExplicit);
+      const used = Number(win && win.used);
+      const limit = Number(win && win.limit);
+      if (Number.isFinite(used) && Number.isFinite(limit) && limit > 0) {
+        return round2(clamp((used / limit) * 100, 0, 100));
+      }
+      return null;
+    }
+    function inferCycleMs(win) {
+      const label = clean((win && (win.label || win.name)) || '').toLowerCase();
+      const kind = clean(win && win.kind).toLowerCase();
+      const hourMatch = /(\\d{1,3})\\s*[- ]?(?:hour|hr|h)\\b/i.exec(label);
+      if (hourMatch) {
+        const h = Number(hourMatch[1]);
+        if (Number.isFinite(h) && h > 0 && h <= 720) return h * 3600000;
+      }
+      const dayMatch = /(\\d{1,2})\\s*[- ]?(?:day|d)\\b/i.exec(label);
+      if (dayMatch) {
+        const d = Number(dayMatch[1]);
+        if (Number.isFinite(d) && d > 0 && d <= 31) return d * 86400000;
+      }
+      if (kind === 'daily' || label.indexOf('daily') !== -1) return 24 * 3600000;
+      if (kind === 'weekly' || label.indexOf('weekly') !== -1) return 7 * 24 * 3600000;
+      if (kind === 'billing' || label.indexOf('month') !== -1) return 30 * 24 * 3600000;
+      return 5 * 3600000;
+    }
+    function parseResetMs(value) {
+      if (!value) return null;
+      const ms = Date.parse(String(value));
+      return Number.isFinite(ms) ? ms : null;
+    }
+    function resolveIntensity(rawIntensity) {
+      const key = clean(rawIntensity).toLowerCase();
+      if (key === 'light') return ROTATION_INTENSITIES.light;
+      if (key === 'heavy') return ROTATION_INTENSITIES.heavy;
+      return ROTATION_INTENSITIES.balanced;
+    }
+    function formatDurationShort(totalMinutes) {
+      const mins = Math.max(1, Math.round(Number(totalMinutes) || 0));
+      if (mins < 60) return mins + 'm';
+      const hours = Math.floor(mins / 60);
+      const rem = mins % 60;
+      return rem === 0 ? (hours + 'h') : (hours + 'h ' + rem + 'm');
+    }
+    function formatClockTime(epochMs, timeZone) {
+      if (!Number.isFinite(epochMs)) return '';
+      const date = new Date(epochMs);
+      const tz = clean(timeZone);
+      try {
+        const opts = { hour: 'numeric', minute: '2-digit', hour12: true };
+        if (tz && tz.toLowerCase() !== 'auto') opts.timeZone = tz;
+        return new Intl.DateTimeFormat('en-US', opts).format(date).replace(/[\\u202f\\u00a0]+/g, ' ').trim();
+      } catch (_) {
+        const rawH = date.getHours();
+        const hh = (rawH % 12) || 12;
+        const mm = String(date.getMinutes()).padStart(2, '0');
+        return hh + ':' + mm + (rawH >= 12 ? ' PM' : ' AM');
+      }
+    }
+    function formatShiftRange(startMs, endMs, timeZone) {
+      return formatClockTime(startMs, timeZone) + '\u2013' + formatClockTime(endMs, timeZone);
+    }
+    function extractAccounts(limits, nowMs) {
+      const rows = limits && Array.isArray(limits.providers) ? limits.providers : [];
+      const rawAccounts = [];
+      const providerCounts = {};
+      for (let idx = 0; idx < rows.length; idx += 1) {
+        const row = rows[idx];
+        if (!isObj(row) || clean(row.status).toLowerCase() !== 'ok') continue;
+        const provider = clean(row.provider).toLowerCase();
+        if (!provider) continue;
+        const windows = (Array.isArray(row.windows) ? row.windows : [])
+          .filter(function (w) { return isObj(w) && w.boundaryKind !== 'expiry' && w.metric !== 'credits'; });
+        if (windows.length === 0) continue;
+        const parsed = [];
+        for (let wi = 0; wi < windows.length; wi += 1) {
+          const w = windows[wi];
+          const usedPct = windowUsedPct(w);
+          if (usedPct === null) continue;
+          const remainingPct = round2(clamp(100 - usedPct, 0, 100));
+          const kind = clean(w.kind).toLowerCase() || 'session';
+          const label = clean(w.label) || (kind.charAt(0).toUpperCase() + kind.slice(1));
+          const resetsAtMs = parseResetMs(w.resetsAt);
+          parsed.push({
+            kind: kind,
+            label: label,
+            usedPct: usedPct,
+            remainingPct: remainingPct,
+            resetsAtMs: resetsAtMs && resetsAtMs > nowMs ? resetsAtMs : null,
+            cycleMs: inferCycleMs(w)
+          });
+        }
+        if (parsed.length === 0) continue;
+        const longWindows = parsed.filter(function (w) { return w.kind === 'weekly' || w.kind === 'billing'; });
+        const shortWindows = parsed.filter(function (w) { return w.kind === 'session' || w.kind === 'daily'; });
+        let weeklyBlockedUntilMs = null;
+        if (longWindows.length > 0 && shortWindows.length > 0) {
+          const usableLong = longWindows.some(function (w) { return w.remainingPct >= MIN_USABLE_REMAINING_PCT; });
+          if (!usableLong) {
+            const resetTimes = longWindows.map(function (w) { return w.resetsAtMs; }).filter(function (t) { return t !== null; });
+            weeklyBlockedUntilMs = resetTimes.length > 0 ? Math.min.apply(null, resetTimes) : (nowMs + 7 * 86400000);
+          }
+        }
+        const pool = shortWindows.length > 0 ? shortWindows : parsed;
+        const usablePool = pool.filter(function (w) { return w.remainingPct >= MIN_USABLE_REMAINING_PCT; });
+        let governing;
+        if (usablePool.length > 0) {
+          usablePool.sort(function (a, b) {
+            if (b.remainingPct !== a.remainingPct) return b.remainingPct - a.remainingPct;
+            if (a.cycleMs !== b.cycleMs) return a.cycleMs - b.cycleMs;
+            return (a.resetsAtMs || Infinity) - (b.resetsAtMs || Infinity);
+          });
+          governing = usablePool[0];
+        } else {
+          const sortedPool = pool.slice().sort(function (a, b) {
+            return (a.resetsAtMs || Infinity) - (b.resetsAtMs || Infinity);
+          });
+          governing = sortedPool[0];
+        }
+        const acctDisp = accountDisplay(row);
+        const acctKey = clean(row.accountKey) || (provider + ':' + acctDisp.toLowerCase() + ':' + idx);
+        providerCounts[provider] = (providerCounts[provider] || 0) + 1;
+        rawAccounts.push({
+          order: rawAccounts.length,
+          accountId: provider + ':' + acctKey,
+          accountKey: acctKey,
+          provider: provider,
+          providerLabel: providerLabel(provider),
+          shortPrefix: shortPrefix(provider),
+          accountDisplay: acctDisp,
+          windowKind: governing.kind,
+          windowLabel: governing.label,
+          initialRemainingPct: governing.remainingPct,
+          remainingPct: governing.remainingPct,
+          nextResetMs: governing.resetsAtMs,
+          cycleMs: governing.cycleMs,
+          weeklyBlockedUntilMs: weeklyBlockedUntilMs,
+          usedShifts: 0
+        });
+      }
+      const providerSeen = {};
+      for (let i = 0; i < rawAccounts.length; i += 1) {
+        const acct = rawAccounts[i];
+        providerSeen[acct.provider] = (providerSeen[acct.provider] || 0) + 1;
+        const num = providerSeen[acct.provider];
+        const hasMultiple = providerCounts[acct.provider] > 1;
+        acct.shortLabel = hasMultiple ? (acct.shortPrefix + ' #' + num) : acct.shortPrefix;
+        acct.displayLabel = hasMultiple ? (acct.providerLabel + ' #' + num) : acct.providerLabel;
+        const baseColor = PROVIDER_COLORS[acct.provider] || PROVIDER_COLORS.default;
+        acct.color = hasMultiple && num > 1
+          ? FALLBACK_ACCOUNT_COLORS[(i + 2) % FALLBACK_ACCOUNT_COLORS.length]
+          : baseColor;
+      }
+      return rawAccounts;
+    }
+    function buildRotationPlan(limits, options) {
+      const opts = isObj(options) ? options : {};
+      const nowMs = typeof opts.nowMs === 'number' && Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now();
+      const horizonHours = Number.isFinite(Number(opts.horizonHours)) && Number(opts.horizonHours) > 0
+        ? clamp(Math.round(Number(opts.horizonHours)), 2, 24)
+        : 12;
+      const horizonMs = horizonHours * 3600000;
+      const endMs = nowMs + horizonMs;
+      const timeZone = typeof opts.timeZone === 'string' ? opts.timeZone : '';
+      const intensity = resolveIntensity(opts.intensity);
+      const drainRatePerHour = intensity.drainRatePerHour;
+      const accounts = extractAccounts(limits, nowMs);
+      if (accounts.length === 0) {
+        return {
+          horizonHours: horizonHours,
+          intensity: intensity.id,
+          startMs: nowMs,
+          endMs: endMs,
+          accountCount: 0,
+          zeroDowntime: false,
+          coveragePercent: 0,
+          totalActiveMinutes: 0,
+          totalGapMinutes: 0,
+          nowAccount: null,
+          nextSwitch: null,
+          segments: []
+        };
+      }
+      const segments = [];
+      let cursorMs = nowMs;
+      let activeAccountId = '';
+      let steps = 0;
+      while (cursorMs < endMs && steps < MAX_SIMULATION_STEPS) {
+        steps += 1;
+        for (let ai = 0; ai < accounts.length; ai += 1) {
+          const acct = accounts[ai];
+          if (acct.weeklyBlockedUntilMs !== null && acct.weeklyBlockedUntilMs <= cursorMs) {
+            acct.weeklyBlockedUntilMs = null;
+            acct.remainingPct = 100;
+            acct.nextResetMs = null;
+          }
+          if (acct.nextResetMs !== null && acct.nextResetMs <= cursorMs) {
+            acct.remainingPct = 100;
+            acct.nextResetMs = null;
+          }
+        }
+        const usable = accounts.filter(function (a) {
+          return a.remainingPct >= MIN_USABLE_REMAINING_PCT
+            && (a.weeklyBlockedUntilMs === null || a.weeklyBlockedUntilMs <= cursorMs);
+        });
+        if (usable.length === 0) {
+          let earliestWakeMs = endMs;
+          for (let ai = 0; ai < accounts.length; ai += 1) {
+            const acct = accounts[ai];
+            const wake = acct.weeklyBlockedUntilMs !== null ? acct.weeklyBlockedUntilMs : acct.nextResetMs;
+            if (wake !== null && wake > cursorMs && wake < earliestWakeMs) earliestWakeMs = wake;
+          }
+          const gapEndMs = Math.min(endMs, Math.max(cursorMs + 60000, earliestWakeMs));
+          const prevGap = segments[segments.length - 1];
+          if (prevGap && prevGap.kind === 'gap') {
+            prevGap.endMs = gapEndMs;
+          } else {
+            segments.push({
+              kind: 'gap',
+              startMs: cursorMs,
+              endMs: gapEndMs,
+              shortLabel: 'Cooldown',
+              displayLabel: 'Cooldown gap',
+              accountDisplay: '',
+              provider: '',
+              accountId: '',
+              color: ''
+            });
+          }
+          activeAccountId = '';
+          if (gapEndMs >= endMs) break;
+          cursorMs = gapEndMs;
+          continue;
+        }
+        const currentAcct = usable.find(function (a) { return a.accountId === activeAccountId; }) || null;
+        const urgentExpiring = usable
+          .filter(function (a) {
+            return a.remainingPct >= CONTINUE_THRESHOLD_PCT
+              && a.nextResetMs !== null
+              && a.nextResetMs > cursorMs
+              && (a.nextResetMs - cursorMs) <= URGENT_EXPIRY_WINDOW_MS;
+          })
+          .sort(function (a, b) {
+            return (a.nextResetMs - b.nextResetMs) || (b.remainingPct - a.remainingPct);
+          });
+        let chosen;
+        if (currentAcct && currentAcct.remainingPct >= CONTINUE_THRESHOLD_PCT) {
+          const urgentOther = urgentExpiring.find(function (a) { return a.accountId !== currentAcct.accountId; });
+          if (urgentOther && (urgentOther.nextResetMs - cursorMs) < 90 * 60000 && currentAcct.nextResetMs === null) {
+            chosen = urgentOther;
+          } else {
+            chosen = currentAcct;
+          }
+        } else if (urgentExpiring.length > 0) {
+          chosen = urgentExpiring[0];
+        } else {
+          usable.sort(function (a, b) {
+            if (b.remainingPct !== a.remainingPct) return b.remainingPct - a.remainingPct;
+            if (a.usedShifts !== b.usedShifts) return a.usedShifts - b.usedShifts;
+            return ((a.nextResetMs || Infinity) - (b.nextResetMs || Infinity)) || (a.order - b.order);
+          });
+          chosen = usable[0];
+        }
+        if (chosen.nextResetMs === null) chosen.nextResetMs = cursorMs + chosen.cycleMs;
+        const startRem = chosen.remainingPct;
+        const drainMs = (chosen.remainingPct / drainRatePerHour) * 3600000;
+        const rawStepEnd = Math.min(endMs, cursorMs + drainMs, chosen.nextResetMs);
+        const stepEndMs = rawStepEnd <= cursorMs ? Math.min(endMs, cursorMs + 60000) : rawStepEnd;
+        const elapsedHours = (stepEndMs - cursorMs) / 3600000;
+        const drainedPct = Math.min(chosen.remainingPct, elapsedHours * drainRatePerHour);
+        chosen.remainingPct = Math.max(0, round2(chosen.remainingPct - drainedPct));
+        if (chosen.remainingPct < MIN_USABLE_REMAINING_PCT) chosen.remainingPct = 0;
+        const hitReset = chosen.nextResetMs !== null && stepEndMs >= chosen.nextResetMs;
+        const prev = segments[segments.length - 1];
+        if (prev && prev.kind === 'shift' && prev.accountId === chosen.accountId) {
+          prev.endMs = stepEndMs;
+          prev.endRemainingPct = chosen.remainingPct;
+          if (hitReset) {
+            prev.resetDuringShift = true;
+            if (!prev.resetAtMs) prev.resetAtMs = stepEndMs;
+          }
+        } else {
+          chosen.usedShifts += 1;
+          segments.push({
+            kind: 'shift',
+            startMs: cursorMs,
+            endMs: stepEndMs,
+            provider: chosen.provider,
+            providerLabel: chosen.providerLabel,
+            accountId: chosen.accountId,
+            accountDisplay: chosen.accountDisplay,
+            shortLabel: chosen.shortLabel,
+            displayLabel: chosen.displayLabel,
+            color: chosen.color,
+            startRemainingPct: startRem,
+            endRemainingPct: chosen.remainingPct,
+            resetDuringShift: hitReset,
+            resetAtMs: hitReset ? stepEndMs : null
+          });
+        }
+        activeAccountId = chosen.accountId;
+        cursorMs = stepEndMs;
+      }
+      let totalActiveMs = 0;
+      let totalGapMs = 0;
+      const finalizedSegments = segments.map(function (seg) {
+        const durMs = Math.max(0, seg.endMs - seg.startMs);
+        if (seg.kind === 'gap') totalGapMs += durMs;
+        else totalActiveMs += durMs;
+        const durationMinutes = Math.max(1, Math.round(durMs / 60000));
+        const midReset = seg.resetAtMs && seg.resetAtMs > seg.startMs && seg.resetAtMs < seg.endMs;
+        return Object.assign({}, seg, {
+          durationMinutes: durationMinutes,
+          durationLabel: formatDurationShort(durationMinutes),
+          resetClock: midReset ? formatClockTime(seg.resetAtMs, timeZone) : '',
+          startPercent: round2(clamp(((seg.startMs - nowMs) / horizonMs) * 100, 0, 100)),
+          widthPercent: round2(clamp((durMs / horizonMs) * 100, 0, 100)),
+          timeRange: formatShiftRange(seg.startMs, seg.endMs, timeZone),
+          startClock: formatClockTime(seg.startMs, timeZone),
+          endClock: formatClockTime(seg.endMs, timeZone)
+        });
+      });
+      const shiftSegments = finalizedSegments.filter(function (s) { return s.kind === 'shift'; });
+      const totalGapMinutes = Math.round(totalGapMs / 60000);
+      const coveragePercent = horizonMs > 0 ? round2(clamp((totalActiveMs / horizonMs) * 100, 0, 100)) : 0;
+      const zeroDowntime = shiftSegments.length > 0 && totalGapMinutes === 0;
+      const firstSeg = finalizedSegments[0] || null;
+      const nowAccount = firstSeg && firstSeg.kind === 'shift'
+        ? {
+            accountId: firstSeg.accountId,
+            shortLabel: firstSeg.shortLabel,
+            displayLabel: firstSeg.displayLabel,
+            accountDisplay: firstSeg.accountDisplay,
+            untilClock: firstSeg.endClock
+          }
+        : null;
+      let nextSwitch = null;
+      if (nowAccount) {
+        const nextDiff = finalizedSegments.find(function (s, idx) {
+          return idx > 0 && s.kind === 'shift' && s.accountId !== nowAccount.accountId;
+        });
+        if (nextDiff) {
+          nextSwitch = {
+            atClock: nextDiff.startClock,
+            toShortLabel: nextDiff.shortLabel
+          };
+        }
+      } else if (shiftSegments[0]) {
+        nextSwitch = {
+          atClock: shiftSegments[0].startClock,
+          toShortLabel: shiftSegments[0].shortLabel
+        };
+      }
+      return {
+        horizonHours: horizonHours,
+        intensity: intensity.id,
+        startMs: nowMs,
+        endMs: endMs,
+        accountCount: accounts.length,
+        zeroDowntime: zeroDowntime,
+        coveragePercent: coveragePercent,
+        totalActiveMinutes: Math.round(totalActiveMs / 60000),
+        totalGapMinutes: totalGapMinutes,
+        nowAccount: nowAccount,
+        nextSwitch: nextSwitch,
+        segments: finalizedSegments
+      };
+    }
+    return {
+      buildRotationPlan: buildRotationPlan,
+      formatClockTime: formatClockTime,
+      formatShiftRange: formatShiftRange
+    };
+  })();
 
   const I18N = {
     en: {
