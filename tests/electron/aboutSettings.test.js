@@ -48,7 +48,7 @@ test('General settings explains Discord presence and identifies Tokscale as an n
   const i18n = read('i18n.js');
 
   assert.match(html, /id="discordRpcInput"[^>]*aria-describedby="discordRpcDescription"[\s\S]*id="discordRpcDescription" class="settings-item-desc"[^>]*settings\.integrations\.discordDescription/);
-  assert.equal((i18n.match(/'settings\.integrations\.discordDescription':/g) || []).length, 5);
+  assert.equal((i18n.match(/'settings\.integrations\.discordDescription':/g) || []).length, 6);
   assert.match(i18n, /'settings\.tokscale\.source': '來自 npm 的 CLI 依賴'/);
   assert.doesNotMatch(i18n, /'settings\.tokscale\.source': '[^']*(?:Data engine|資料引擎|数据引擎|데이터 엔진|データエンジン)/);
 });

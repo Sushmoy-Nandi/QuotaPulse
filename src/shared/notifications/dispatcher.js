@@ -4,6 +4,7 @@
 // Telegram bot, and webhook delivery. Accepts an optional injected createSmtpSender so
 // Node runtimes can send SMTP without adding Node built-ins to the Cloudflare Worker closure.
 
+const { isWithinQuietHours } = require('./advisors');
 const {
   hasActiveAlertTriggers,
   normalizeNotificationConfig,
@@ -12,7 +13,15 @@ const {
 } = require('./config');
 const { createEmailApiSender } = require('./emailApi');
 const {
+  buildBudgetEvent,
   buildResetEvent,
+  formatBudgetAlertDesktop,
+  formatBudgetAlertEmail,
+  formatBudgetAlertTelegram,
+  formatBudgetAlertWebhook,
+  formatDigestEmail,
+  formatDigestTelegramMessage,
+  formatDigestWebhookPayload,
   formatResetDesktopNotification,
   formatResetEmail,
   formatResetTelegramMessage,
@@ -48,6 +57,8 @@ function createNotificationDispatcher({
   fetch,
   createSmtpSender = null,
   onDesktopNotify = null,
+  onHistoryRecord = null,
+  mutedUntilByProvider = null,
   appLocale = '',
   assetBaseUrl = '',
   logger = null,
@@ -55,11 +66,67 @@ function createNotificationDispatcher({
 } = {}) {
   let currentConfig = normalizeNotificationConfig(config);
   let currentSecrets = normalizeSecrets(secrets);
+  let currentMutedUntil = mutedUntilByProvider;
   let webhookSender = null;
   let lastWebhookSignature = '';
   let emailApiSender = null;
   let telegramSender = null;
   let smtpSender = null;
+
+  function resolveNowMs() {
+    const val = typeof now === 'function' ? now() : Date.now();
+    return typeof val === 'number' && Number.isFinite(val) ? val : Date.now();
+  }
+
+  function resolveMutedUntilMap(overrideMap) {
+    const base = typeof currentMutedUntil === 'function'
+      ? currentMutedUntil()
+      : currentMutedUntil;
+    const merged = {};
+    for (const source of [base, overrideMap]) {
+      if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
+      for (const [rawKey, rawUntil] of Object.entries(source)) {
+        const key = String(rawKey || '').trim().toLowerCase();
+        const untilMs = Number(rawUntil);
+        if (key && Number.isFinite(untilMs)) {
+          merged[key] = Math.max(merged[key] || 0, untilMs);
+        }
+      }
+    }
+    return merged;
+  }
+
+  function isTemporarilyMuted(provider, nowMs, overrideMap) {
+    const key = String(provider || '').trim().toLowerCase();
+    if (!key) return false;
+    const map = resolveMutedUntilMap(overrideMap);
+    return typeof map[key] === 'number' && map[key] > nowMs;
+  }
+
+  function sanitizeHistoryChannels(channels) {
+    const out = {};
+    if (!channels || typeof channels !== 'object') return out;
+    for (const [ch, res] of Object.entries(channels)) {
+      if (!res || typeof res !== 'object') continue;
+      out[ch] = {
+        ok: Boolean(res.ok),
+        ...(res.skipped ? { skipped: true } : {}),
+        ...(res.suppressed ? { suppressed: true } : {}),
+        ...(res.paused ? { paused: true } : {}),
+        ...(res.error ? { error: String(res.error) } : {})
+      };
+    }
+    return out;
+  }
+
+  function emitHistoryRecord(record) {
+    if (typeof onHistoryRecord !== 'function') return;
+    try {
+      onHistoryRecord(record);
+    } catch (_) {
+      // Never let a history callback break notification delivery.
+    }
+  }
 
   function webhookSignature() {
     return JSON.stringify({
@@ -107,6 +174,14 @@ function createNotificationDispatcher({
     return active;
   }
 
+  function getExternalDigestChannels() {
+    const active = [];
+    if (currentConfig.emailEnabled) active.push('email');
+    if (currentConfig.telegramEnabled) active.push('telegram');
+    if (currentConfig.webhookEnabled) active.push('webhook');
+    return active;
+  }
+
   rebuildSenders();
 
   function updateConfig(nextConfig, nextSecrets) {
@@ -115,6 +190,10 @@ function createNotificationDispatcher({
       currentSecrets = normalizeSecrets(nextSecrets);
     }
     rebuildSenders();
+  }
+
+  function updateMutedUntil(nextMutedUntil) {
+    currentMutedUntil = nextMutedUntil;
   }
 
   function currentFormatOptions() {
@@ -129,10 +208,10 @@ function createNotificationDispatcher({
     };
   }
 
-  async function runDesktopChannel(event) {
+  async function sendFormattedDesktop(desktopPayload, event, silentMode = false) {
     try {
-      const desktopPayload = formatResetDesktopNotification(event, currentFormatOptions());
-      const outcome = await onDesktopNotify(desktopPayload, event);
+      const payload = silentMode ? { ...desktopPayload, silent: true } : desktopPayload;
+      const outcome = await onDesktopNotify(payload, event);
       if (outcome === false) {
         return { ok: false, error: 'Desktop notification rejected' };
       }
@@ -145,11 +224,10 @@ function createNotificationDispatcher({
     }
   }
 
-  async function runEmailChannel(event) {
+  async function sendFormattedEmail({ subject, text, html }) {
     if (currentConfig.recipients.length === 0) {
       return { ok: false, error: 'No notification recipients configured' };
     }
-    const { subject, text, html } = formatResetEmail(event, currentFormatOptions());
     try {
       if (currentConfig.emailTransport === 'api') {
         const res = await emailApiSender.send({
@@ -177,11 +255,10 @@ function createNotificationDispatcher({
     }
   }
 
-  async function runTelegramChannel(event) {
+  async function sendFormattedTelegram({ text, html, parseMode, photoUrl }, silentMode = false) {
     if (currentConfig.telegram.chatIds.length === 0) {
       return { ok: false, error: 'No Telegram chat IDs configured' };
     }
-    const { text, html, parseMode, photoUrl } = formatResetTelegramMessage(event, currentFormatOptions());
     try {
       const res = await telegramSender.send({
         chatIds: currentConfig.telegram.chatIds,
@@ -189,7 +266,7 @@ function createNotificationDispatcher({
         html,
         parseMode,
         photoUrl,
-        disableNotification: currentConfig.telegram.disableNotification
+        disableNotification: Boolean(currentConfig.telegram.disableNotification || silentMode)
       });
       return { ok: Boolean(res?.ok), error: res?.ok ? '' : String(res?.error || 'Telegram delivery failed') };
     } catch (error) {
@@ -197,12 +274,11 @@ function createNotificationDispatcher({
     }
   }
 
-  async function runWebhookChannel(event) {
+  async function sendFormattedWebhook(payload) {
     if (!currentConfig.webhook.url) {
       return { ok: false, error: 'Webhook URL is not configured' };
     }
     try {
-      const payload = formatResetWebhookPayload(event, currentFormatOptions());
       const res = await webhookSender.send(payload);
       return {
         ok: Boolean(res?.ok),
@@ -212,6 +288,23 @@ function createNotificationDispatcher({
     } catch (error) {
       return { ok: false, error: error?.message || 'Webhook delivery failed' };
     }
+  }
+
+  async function runDesktopChannel(event, silentMode = false) {
+    const desktopPayload = formatResetDesktopNotification(event, currentFormatOptions());
+    return sendFormattedDesktop(desktopPayload, event, silentMode);
+  }
+
+  async function runEmailChannel(event) {
+    return sendFormattedEmail(formatResetEmail(event, currentFormatOptions()));
+  }
+
+  async function runTelegramChannel(event, silentMode = false) {
+    return sendFormattedTelegram(formatResetTelegramMessage(event, currentFormatOptions()), silentMode);
+  }
+
+  async function runWebhookChannel(event) {
+    return sendFormattedWebhook(formatResetWebhookPayload(event, currentFormatOptions()));
   }
 
   async function dispatchEvents(events, options = {}) {
@@ -233,9 +326,14 @@ function createNotificationDispatcher({
       };
     }
 
+    const nowMs = resolveNowMs();
+    const quiet = isWithinQuietHours(currentConfig.quietHours, nowMs, currentConfig.timeZone);
+    const silentMode = quiet.active && quiet.mode === 'silent';
+    const suppressMode = quiet.active && quiet.mode === 'suppress';
     const alreadyDeliveredByCycle = options && typeof options === 'object' && options.alreadyDeliveredByCycle
       ? options.alreadyDeliveredByCycle
       : {};
+    const extraMutedUntil = options && typeof options === 'object' ? options.mutedUntilByProvider : null;
     const mutedSet = new Set(currentConfig.mutedProviders);
     const deliveredSet = new Set();
     const newlyDeliveredChannelsByCycle = {};
@@ -243,7 +341,32 @@ function createNotificationDispatcher({
 
     for (const rawEvent of events) {
       const event = buildResetEvent(rawEvent);
-      if (mutedSet.has(event.provider)) continue;
+      if (mutedSet.has(event.provider) || isTemporarilyMuted(event.provider, nowMs, extraMutedUntil)) {
+        continue;
+      }
+
+      if (suppressMode) {
+        const channels = {};
+        const suppressedMap = {};
+        for (const channel of activeChannels) {
+          channels[channel] = { ok: true, skipped: true, suppressed: true, error: '' };
+          suppressedMap[channel] = true;
+        }
+        if (event.cycleKey) {
+          deliveredSet.add(event.cycleKey);
+          if (activeChannels.length > 0) {
+            newlyDeliveredChannelsByCycle[event.cycleKey] = suppressedMap;
+          }
+        }
+        results.push({
+          cycleKey: event.cycleKey,
+          event,
+          delivered: true,
+          suppressed: true,
+          channels
+        });
+        continue;
+      }
 
       const rawPrior = event.cycleKey && alreadyDeliveredByCycle && typeof alreadyDeliveredByCycle === 'object'
         ? alreadyDeliveredByCycle[event.cycleKey]
@@ -261,13 +384,13 @@ function createNotificationDispatcher({
           channels[channel] = { ok: true, skipped: true, error: '' };
           continue;
         }
-        const runner = channel === 'desktop'
-          ? runDesktopChannel
+        const taskPromise = channel === 'desktop'
+          ? runDesktopChannel(event, silentMode)
           : (channel === 'email'
-            ? runEmailChannel
-            : (channel === 'telegram' ? runTelegramChannel : runWebhookChannel));
+            ? runEmailChannel(event)
+            : (channel === 'telegram' ? runTelegramChannel(event, silentMode) : runWebhookChannel(event)));
         tasks.push(
-          runner(event).then((res) => {
+          taskPromise.then((res) => {
             channels[channel] = res;
             if (res?.ok === true) {
               newlyDelivered[channel] = true;
@@ -296,13 +419,234 @@ function createNotificationDispatcher({
         delivered: allDelivered,
         channels
       });
+
+      if (activeChannels.length > 0) {
+        const preview = formatResetDesktopNotification(event, currentFormatOptions());
+        emitHistoryRecord({
+          id: event.id || event.cycleKey || `${event.event}:${nowMs}`,
+          timestamp: event.occurredAt || new Date(nowMs).toISOString(),
+          event: event.event,
+          provider: event.provider,
+          providerLabel: event.providerLabel,
+          accountDisplay: event.accountEmail || event.accountName || event.accountLabel || '',
+          windowLabel: event.windowLabel || '',
+          severity: preview.severity,
+          colorKey: preview.colorKey,
+          title: preview.title,
+          summary: preview.body,
+          channels: sanitizeHistoryChannels(channels),
+          ok: allDelivered
+        });
+      }
     }
 
     return {
       deliveredCycleKeys: [...deliveredSet],
       newlyDeliveredChannelsByCycle,
       activeChannels,
-      results
+      results,
+      ...(suppressMode ? { suppressedByQuietHours: true } : {})
+    };
+  }
+
+  async function dispatchBudgetEvents(events, options = {}) {
+    const activeChannels = getActiveChannels();
+    if (!Array.isArray(events) || events.length === 0) {
+      return {
+        deliveredCycleKeys: [],
+        newlyDeliveredChannelsByCycle: {},
+        activeChannels,
+        results: []
+      };
+    }
+    if (!hasActiveAlertTriggers(currentConfig)) {
+      return {
+        deliveredCycleKeys: [],
+        newlyDeliveredChannelsByCycle: {},
+        activeChannels: [],
+        results: []
+      };
+    }
+
+    const nowMs = resolveNowMs();
+    const quiet = isWithinQuietHours(currentConfig.quietHours, nowMs, currentConfig.timeZone);
+    const silentMode = quiet.active && quiet.mode === 'silent';
+    const suppressMode = quiet.active && quiet.mode === 'suppress';
+    const alreadyDeliveredByCycle = options && typeof options === 'object' && options.alreadyDeliveredByCycle
+      ? options.alreadyDeliveredByCycle
+      : {};
+    const deliveredSet = new Set();
+    const newlyDeliveredChannelsByCycle = {};
+    const results = [];
+    const fmtOpts = currentFormatOptions();
+
+    for (const rawEvent of events) {
+      const event = buildBudgetEvent(rawEvent);
+      if (suppressMode) {
+        const channels = {};
+        const suppressedMap = {};
+        for (const channel of activeChannels) {
+          channels[channel] = { ok: true, skipped: true, suppressed: true, error: '' };
+          suppressedMap[channel] = true;
+        }
+        if (event.cycleKey) {
+          deliveredSet.add(event.cycleKey);
+          if (activeChannels.length > 0) {
+            newlyDeliveredChannelsByCycle[event.cycleKey] = suppressedMap;
+          }
+        }
+        results.push({
+          cycleKey: event.cycleKey,
+          event,
+          delivered: true,
+          suppressed: true,
+          channels
+        });
+        continue;
+      }
+
+      const rawPrior = event.cycleKey && alreadyDeliveredByCycle && typeof alreadyDeliveredByCycle === 'object'
+        ? alreadyDeliveredByCycle[event.cycleKey]
+        : null;
+      const prior = rawPrior && typeof rawPrior === 'object' && !Array.isArray(rawPrior)
+        ? rawPrior
+        : {};
+
+      const tasks = [];
+      const channels = {};
+      const newlyDelivered = {};
+
+      for (const channel of activeChannels) {
+        if (prior[channel] === true) {
+          channels[channel] = { ok: true, skipped: true, error: '' };
+          continue;
+        }
+        const taskPromise = channel === 'desktop'
+          ? sendFormattedDesktop(formatBudgetAlertDesktop(event, fmtOpts), event, silentMode)
+          : (channel === 'email'
+            ? sendFormattedEmail(formatBudgetAlertEmail(event, fmtOpts))
+            : (channel === 'telegram'
+              ? sendFormattedTelegram(formatBudgetAlertTelegram(event, fmtOpts), silentMode)
+              : sendFormattedWebhook(formatBudgetAlertWebhook(event, fmtOpts))));
+        tasks.push(
+          taskPromise.then((res) => {
+            channels[channel] = res;
+            if (res?.ok === true) {
+              newlyDelivered[channel] = true;
+            }
+          })
+        );
+      }
+
+      if (tasks.length > 0) {
+        await Promise.all(tasks);
+      }
+
+      if (event.cycleKey && Object.keys(newlyDelivered).length > 0) {
+        newlyDeliveredChannelsByCycle[event.cycleKey] = newlyDelivered;
+      }
+
+      const combined = { ...prior, ...newlyDelivered };
+      const allDelivered = activeChannels.length > 0
+        && activeChannels.every((channel) => combined[channel] === true);
+      if (allDelivered && event.cycleKey) {
+        deliveredSet.add(event.cycleKey);
+      }
+
+      results.push({
+        cycleKey: event.cycleKey,
+        event,
+        delivered: allDelivered,
+        channels
+      });
+
+      if (activeChannels.length > 0) {
+        const preview = formatBudgetAlertDesktop(event, fmtOpts);
+        emitHistoryRecord({
+          id: event.id || event.cycleKey || `budget:${nowMs}`,
+          timestamp: event.occurredAt || new Date(nowMs).toISOString(),
+          event: 'budget',
+          provider: 'quotapulse',
+          providerLabel: 'QuotaPulse',
+          accountDisplay: '',
+          windowLabel: event.period === 'monthly' ? 'Monthly' : 'Daily',
+          severity: preview.severity,
+          colorKey: preview.colorKey,
+          title: preview.title,
+          summary: preview.body,
+          channels: sanitizeHistoryChannels(channels),
+          ok: allDelivered
+        });
+      }
+    }
+
+    return {
+      deliveredCycleKeys: [...deliveredSet],
+      newlyDeliveredChannelsByCycle,
+      activeChannels,
+      results,
+      ...(suppressMode ? { suppressedByQuietHours: true } : {})
+    };
+  }
+
+  async function sendDigest(report) {
+    const activeChannels = getExternalDigestChannels();
+    const periodKey = typeof report?.periodKey === 'string' ? report.periodKey : '';
+    if (activeChannels.length === 0) {
+      return {
+        ok: false,
+        periodKey,
+        activeChannels: [],
+        channels: {},
+        error: 'No external notification channels enabled for digest'
+      };
+    }
+
+    const nowMs = resolveNowMs();
+    const quiet = isWithinQuietHours(currentConfig.quietHours, nowMs, currentConfig.timeZone);
+    const silentMode = quiet.active && quiet.mode === 'silent';
+    const fmtOpts = currentFormatOptions();
+    const channels = {};
+    const tasks = [];
+
+    for (const channel of activeChannels) {
+      const taskPromise = channel === 'email'
+        ? sendFormattedEmail(formatDigestEmail(report, fmtOpts))
+        : (channel === 'telegram'
+          ? sendFormattedTelegram(formatDigestTelegramMessage(report, fmtOpts), silentMode)
+          : sendFormattedWebhook(formatDigestWebhookPayload(report, fmtOpts)));
+      tasks.push(
+        taskPromise.then((res) => {
+          channels[channel] = res;
+        })
+      );
+    }
+
+    await Promise.all(tasks);
+    const allDelivered = activeChannels.every((channel) => channels[channel]?.ok === true);
+    const webhookPreview = formatDigestWebhookPayload(report, fmtOpts);
+
+    emitHistoryRecord({
+      id: periodKey ? `digest:${periodKey}` : `digest:${nowMs}`,
+      timestamp: webhookPreview.timestamp || new Date(nowMs).toISOString(),
+      event: 'digest',
+      provider: 'quotapulse',
+      providerLabel: 'QuotaPulse',
+      accountDisplay: '',
+      windowLabel: webhookPreview.frequency === 'weekly' ? 'Weekly' : 'Daily',
+      severity: webhookPreview.severity,
+      colorKey: webhookPreview.statusColor,
+      title: webhookPreview.title,
+      summary: webhookPreview.message,
+      channels: sanitizeHistoryChannels(channels),
+      ok: allDelivered
+    });
+
+    return {
+      ok: allDelivered,
+      periodKey,
+      activeChannels,
+      channels
     };
   }
 
@@ -392,11 +736,14 @@ function createNotificationDispatcher({
   }
 
   return {
+    dispatchBudgetEvents,
     dispatchEvents,
+    sendDigest,
     testEmail,
     testTelegram,
     testWebhook,
-    updateConfig
+    updateConfig,
+    updateMutedUntil
   };
 }
 

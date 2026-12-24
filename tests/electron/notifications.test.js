@@ -366,13 +366,13 @@ test('testDesktop, testEmail, and testWebhook helpers return structured results 
   assert.ok(seenFetches.every((entry) => entry.init.credentials === 'omit'));
 });
 
-test('all settings.notifications.* and notifications.* i18n keys exist and are non-empty across all 5 locales', () => {
+test('all settings.notifications.* and notifications.* i18n keys exist and are non-empty across all 6 locales', () => {
   const notificationKeys = Object.keys(MESSAGES.en)
     .filter((key) => key.startsWith('settings.notifications.') || key.startsWith('notifications.'))
     .sort();
   assert.ok(notificationKeys.length >= 50, `expected notification i18n keys, found ${notificationKeys.length}`);
 
-  for (const locale of ['en', 'zh-CN', 'zh-TW', 'ko', 'ja']) {
+  for (const locale of ['en', 'bn', 'zh-TW', 'zh-CN', 'ko', 'ja']) {
     const dict = MESSAGES[locale];
     assert.ok(dict, `locale ${locale} should exist`);
     for (const key of notificationKeys) {
@@ -700,7 +700,7 @@ test('renderer wires plaintext SMTP warning, host-safe stale_write, sequenced lo
     'notificationsTestWebhookButton should disable before awaiting saveNotificationSettings'
   );
 
-  // Verify newly added warning & conflict keys across all 5 locales
+  // Verify newly added warning, conflict, and feature keys across all 6 locales
   for (const key of [
     'settings.notifications.smtpPlaintextWarning',
     'settings.notifications.staleWriteHost',
@@ -712,9 +712,19 @@ test('renderer wires plaintext SMTP warning, host-safe stale_write, sequenced lo
     'settings.notifications.triggersTitle',
     'settings.notifications.notifyOnThreshold',
     'settings.notifications.notifyOnPreReset',
-    'settings.notifications.notifyOnBurnRate'
+    'settings.notifications.notifyOnBurnRate',
+    'settings.notifications.quietHoursTitle',
+    'settings.notifications.budgetTitle',
+    'settings.notifications.digestTitle',
+    'settings.notifications.telegramCommandsEnabled',
+    'settings.notifications.historyTitle',
+    'settings.notifications.webhookRichHint',
+    'settings.sync.openWebDashboard',
+    'limits.bestAvailable',
+    'settings.export.csvButton',
+    'settings.export.cardButton'
   ]) {
-    for (const locale of ['en', 'zh-CN', 'zh-TW', 'ko', 'ja']) {
+    for (const locale of ['en', 'bn', 'zh-TW', 'zh-CN', 'ko', 'ja']) {
       assert.equal(typeof MESSAGES[locale][key], 'string', `${locale} missing ${key}`);
       assert.ok(MESSAGES[locale][key].trim().length > 0, `${locale} empty ${key}`);
     }
@@ -829,4 +839,275 @@ test('Electron desktop notifications apply Bangla language, custom status colors
   assert.match(shown[1].title, /🔵/);
   assert.match(shown[1].title, /টেস্ট নোটিফিকেশন/);
   assert.equal(shown[1].includeLogo, false);
+});
+
+test('local alert history persists across reload and caps ring buffer at 50 entries without secrets', async (t) => {
+  const stateFilePath = tempStatePath(t);
+  let currentMs = Date.parse('2026-12-24T10:00:00.000Z');
+  const settings = makeSettings({
+    notifications: {
+      ...makeSettings().notifications,
+      enabled: true,
+      notifyOnReset: true,
+      desktopEnabled: true,
+      emailEnabled: false,
+      telegramEnabled: false,
+      webhookEnabled: false
+    }
+  });
+
+  const svc1 = createElectronNotificationService({
+    stateFilePath,
+    showDesktopNotification: () => ({ ok: true }),
+    now: () => currentMs
+  });
+
+  // Seed baseline
+  await svc1.handleLocalLimitsUpdate(
+    makeLimitsSnapshot({ resetsAt: '2026-12-24T11:00:00.000Z', usedPercent: 90 }),
+    { settings, hubMode: 'local' }
+  );
+
+  // Trigger 55 sequential resets to overflow the 50-entry ring buffer
+  for (let i = 1; i <= 55; i += 1) {
+    currentMs += 60_000;
+    const nextResetIso = new Date(Date.parse('2026-12-24T11:00:00.000Z') + i * 3_600_000).toISOString();
+    await svc1.handleLocalLimitsUpdate(
+      makeLimitsSnapshot({ resetsAt: nextResetIso, usedPercent: 0 }),
+      { settings, hubMode: 'local' }
+    );
+    // Bump usage back up before next reset
+    currentMs += 30_000;
+    await svc1.handleLocalLimitsUpdate(
+      makeLimitsSnapshot({ resetsAt: nextResetIso, usedPercent: 85 }),
+      { settings, hubMode: 'local' }
+    );
+  }
+
+  const history1 = svc1.getHistory();
+  assert.equal(history1.length, 50, 'history ring buffer should cap at 50 entries');
+  assert.equal(history1[0].event, 'reset');
+  assert.equal(history1[0].provider, 'claude');
+  assert.equal(history1[0].channels.desktop.ok, true);
+
+  // Reload from persisted notification-state.json
+  const svc2 = createElectronNotificationService({
+    stateFilePath,
+    showDesktopNotification: () => ({ ok: true }),
+    now: () => currentMs + 1000
+  });
+  const history2 = svc2.getHistory();
+  assert.equal(history2.length, 50);
+  assert.equal(history2[0].id, history1[0].id);
+
+  const persistedRaw = fs.readFileSync(stateFilePath, 'utf8');
+  assert.doesNotMatch(persistedRaw, /super-secret/);
+});
+
+test('Quiet Hours silent mode propagates silent: true to showDesktopNotification', async (t) => {
+  const stateFilePath = tempStatePath(t);
+  const desktopCalls = [];
+  // 03:30 UTC falls inside 01:00-07:00 UTC quiet hours
+  let currentMs = Date.parse('2026-12-24T03:00:00.000Z');
+
+  const svc = createElectronNotificationService({
+    stateFilePath,
+    showDesktopNotification: (payload) => {
+      desktopCalls.push(payload);
+      return { ok: true };
+    },
+    now: () => currentMs
+  });
+
+  const settings = makeSettings({
+    notifications: {
+      ...makeSettings().notifications,
+      enabled: true,
+      timeZone: 'UTC',
+      notifyOnReset: true,
+      desktopEnabled: true,
+      emailEnabled: false,
+      telegramEnabled: false,
+      webhookEnabled: false,
+      quietHours: {
+        enabled: true,
+        start: '01:00',
+        end: '07:00',
+        mode: 'silent'
+      }
+    }
+  });
+
+  await svc.handleLocalLimitsUpdate(
+    makeLimitsSnapshot({ resetsAt: '2026-12-24T03:20:00.000Z', usedPercent: 90 }),
+    { settings, hubMode: 'local' }
+  );
+
+  currentMs = Date.parse('2026-12-24T03:30:00.000Z');
+  const res = await svc.handleLocalLimitsUpdate(
+    makeLimitsSnapshot({ resetsAt: '2026-12-24T08:20:00.000Z', usedPercent: 0 }),
+    { settings, hubMode: 'local' }
+  );
+
+  assert.equal(res.events.length, 1);
+  assert.equal(desktopCalls.length, 1);
+  assert.equal(desktopCalls[0].silent, true, 'silent quiet hours should forward silent: true');
+});
+
+test('local handleLocalStatsUpdate triggers budget alerts, persists budgetState, and dispatches scheduled/manual digests', async (t) => {
+  const stateFilePath = tempStatePath(t);
+  const desktopCalls = [];
+  const fetchCalls = [];
+  let currentMs = Date.parse('2026-12-24T23:10:00.000Z');
+
+  const mockFetch = async (url, init) => {
+    fetchCalls.push({ url: String(url), body: JSON.parse(init.body) });
+    return { ok: true, status: 200, text: async () => '{"ok":true}' };
+  };
+
+  const makeSvc = () => createElectronNotificationService({
+    stateFilePath,
+    fetch: mockFetch,
+    showDesktopNotification: (payload) => {
+      desktopCalls.push(payload);
+      return { ok: true };
+    },
+    now: () => currentMs
+  });
+
+  const settings = makeSettings({
+    notifications: {
+      ...makeSettings().notifications,
+      enabled: true,
+      timeZone: 'UTC',
+      desktopEnabled: true,
+      emailEnabled: false,
+      telegramEnabled: false,
+      webhookEnabled: true,
+      budget: {
+        enabled: true,
+        dailyUsd: 10,
+        monthlyUsd: 100,
+        warningPercent: 80
+      },
+      digest: {
+        enabled: true,
+        frequency: 'daily',
+        hour: 23,
+        dayOfWeek: 5
+      }
+    }
+  });
+
+  const stats = {
+    periods: {
+      today: { totalTokens: 500_000, costUsd: 8.5, clients: { claude: 500_000 }, clientCosts: { claude: 8.5 } },
+      month: { totalTokens: 2_000_000, costUsd: 40, clients: { claude: 2_000_000 }, clientCosts: { claude: 40 } }
+    },
+    limits: makeLimitsSnapshot({ resetsAt: '2026-12-25T04:00:00.000Z', usedPercent: 45 })
+  };
+
+  const svc1 = makeSvc();
+  const first = await svc1.handleLocalStatsUpdate(stats, { settings, hubMode: 'local' });
+  assert.equal(first.budgetEvents.length, 1);
+  assert.equal(first.budgetEvents[0].period, 'daily');
+  assert.equal(first.budgetEvents[0].severity, 'warning');
+  assert.equal(first.digestSent, true);
+  assert.equal(desktopCalls.length, 1);
+  assert.equal(fetchCalls.length, 2, 'should dispatch budget webhook + scheduled digest webhook');
+  assert.equal(svc1.getHistory().length, 2, 'both budget and digest alerts should appear in history');
+
+  // Reload from disk: same day budget warning and same day digest must NOT re-trigger
+  currentMs += 60_000;
+  const svc2 = makeSvc();
+  const second = await svc2.handleLocalStatsUpdate(stats, { settings, hubMode: 'local' });
+  assert.equal(second.budgetEvents.length, 0);
+  assert.equal(second.digestSent, false);
+  assert.equal(desktopCalls.length, 1);
+  assert.equal(fetchCalls.length, 2);
+
+  // Manual sendDigestNow works on demand
+  const manual = await svc2.sendDigestNow({
+    stats,
+    limits: stats.limits,
+    config: settings.notifications,
+    secrets: svc2.extractSecrets(settings),
+    appLocale: 'en'
+  });
+  assert.equal(manual.ok, true);
+  assert.equal(fetchCalls.length, 3);
+  assert.equal(svc2.getHistory().length, 3);
+});
+
+test('preload, main.js, index.html, and app.js wire all 7 new features cleanly', () => {
+  const preload = fs.readFileSync(path.join(repoRoot, 'src', 'electron', 'preload.js'), 'utf8');
+  for (const [pattern, desc] of [
+    [/getHistory:\s*\(\)\s*=>\s*ipcRenderer\.invoke\('notifications:getHistory'\)/, 'notifications.getHistory'],
+    [/sendDigestNow:\s*\(\)\s*=>\s*ipcRenderer\.invoke\('notifications:sendDigestNow'\)/, 'notifications.sendDigestNow'],
+    [/setupTelegramWebhook:\s*\(\)\s*=>\s*ipcRenderer\.invoke\('notifications:setupTelegramWebhook'\)/, 'notifications.setupTelegramWebhook'],
+    [/exportUsageCsv:\s*\(csvText,\s*defaultFilename\)\s*=>\s*ipcRenderer\.invoke\('usage:exportCsv'/, 'exportUsageCsv'],
+    [/saveUsageCardPng:\s*\(dataUrl,\s*defaultFilename\)\s*=>\s*ipcRenderer\.invoke\('usage:saveCardPng'/, 'saveUsageCardPng'],
+    [/copyUsageCardPng:\s*\(dataUrl\)\s*=>\s*ipcRenderer\.invoke\('usage:copyCardPng'/, 'copyUsageCardPng']
+  ]) {
+    assert.match(preload, pattern, `preload should expose ${desc}`);
+  }
+
+  const main = fs.readFileSync(path.join(repoRoot, 'src', 'electron', 'main.js'), 'utf8');
+  assert.match(main, /\.\.\.\(silent \? \{ silent: true \} : \{\}\)/);
+  assert.match(main, /handleLocalStatsUpdate\(visibleSummary,\s*\{\s*settings,\s*hubMode:\s*'local'\s*\}\)/);
+  assert.match(main, /ipcMain\.handle\('notifications:getHistory'/);
+  assert.match(main, /ipcMain\.handle\('notifications:sendDigestNow'/);
+  assert.match(main, /ipcMain\.handle\('notifications:setupTelegramWebhook'/);
+  assert.match(main, /ipcMain\.handle\('usage:exportCsv'/);
+  assert.match(main, /ipcMain\.handle\('usage:saveCardPng'/);
+  assert.match(main, /ipcMain\.handle\('usage:copyCardPng'/);
+
+  const html = fs.readFileSync(path.join(repoRoot, 'src', 'electron', 'renderer', 'index.html'), 'utf8');
+  assert.match(html, /<option value="bn" data-i18n="settings\.language\.bengali">/);
+  const newIds = [
+    'openHubWebDashboardButton',
+    'notificationsQuietHoursEnabledInput',
+    'notificationsQuietHoursFields',
+    'notificationsQuietHoursStartInput',
+    'notificationsQuietHoursEndInput',
+    'notificationsQuietHoursModeInput',
+    'notificationsBudgetEnabledInput',
+    'notificationsBudgetFields',
+    'notificationsBudgetDailyUsdInput',
+    'notificationsBudgetMonthlyUsdInput',
+    'notificationsBudgetWarningPercentInput',
+    'notificationsDigestEnabledInput',
+    'notificationsDigestFields',
+    'notificationsDigestFrequencyInput',
+    'notificationsDigestHourInput',
+    'notificationsDigestDayRow',
+    'notificationsDigestDayInput',
+    'notificationsDigestSendNowButton',
+    'notificationsDigestStatus',
+    'notificationsTelegramCommandsEnabledInput',
+    'notificationsTelegramSetupWebhookButton',
+    'notificationsTelegramWebhookStatus',
+    'notificationsHistoryRefreshButton',
+    'notificationsHistoryList',
+    'exportUsageCsvButton',
+    'shareUsageCardButton',
+    'usageCardModal',
+    'usageCardPreviewImage',
+    'usageCardCopyButton',
+    'usageCardSaveButton',
+    'usageCardCloseButton'
+  ];
+  for (const id of newIds) {
+    assert.match(html, new RegExp(`id="${id}"`), `index.html should include #${id}`);
+  }
+  assert.match(html, /data-i18n="settings\.notifications\.webhookRichHint"/);
+  assert.match(html, /data-i18n="settings\.notifications\.telegramCommandsHint"/);
+  assert.match(html, /data-i18n="settings\.sync\.openWebDashboardHint"/);
+
+  const app = fs.readFileSync(path.join(repoRoot, 'src', 'electron', 'renderer', 'app.js'), 'utf8');
+  assert.match(app, /limit-best-account-badge/);
+  assert.match(app, /limits\.bestAvailable/);
+  assert.match(app, /buildUsageExportCsv/);
+  assert.match(app, /renderUsageCardDataUrl/);
+  assert.match(app, /loadNotificationHistory/);
 });

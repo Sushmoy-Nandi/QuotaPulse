@@ -167,6 +167,20 @@ function resolveEventSeverity(event) {
     }
     return 'warning';
   }
+  if (eventType === 'budget') {
+    const explicitSeverity = String(src.severity || '').trim().toLowerCase();
+    if (explicitSeverity === 'exhausted') return 'exhausted';
+    const threshold = typeof src.thresholdPercent === 'number' && Number.isFinite(src.thresholdPercent)
+      ? src.thresholdPercent
+      : null;
+    const used = typeof src.usedPercent === 'number' && Number.isFinite(src.usedPercent)
+      ? src.usedPercent
+      : null;
+    if ((threshold !== null && threshold >= 100) || (used !== null && used >= 100)) {
+      return 'exhausted';
+    }
+    return 'warning';
+  }
   if (eventType === 'pre_reset' || eventType === 'burn_rate') {
     return 'warning';
   }

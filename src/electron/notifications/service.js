@@ -10,6 +10,16 @@ const {
   writePrivateJsonAtomic
 } = require('../../shared/credentialStore');
 const {
+  DEFAULT_MAX_HISTORY_ENTRIES,
+  MAX_BUDGET_NOTIFIED_CYCLES,
+  appendAlertHistory,
+  buildDigestReport,
+  currentDigestKey,
+  evaluateBudgetAlerts,
+  isWithinQuietHours,
+  nextDigestTimeMs
+} = require('../../shared/notifications/advisors');
+const {
   detectorOptionsFromConfig,
   hasActiveAlertTriggers,
   normalizeNotificationConfig,
@@ -94,6 +104,32 @@ function normalizeDesktopCycles(raw) {
   return pruneCycleMap(out);
 }
 
+function normalizeBudgetState(raw) {
+  const notifiedCycles = {};
+  if (isPlainObject(raw) && isPlainObject(raw.notifiedCycles)) {
+    for (const [rawKey, value] of Object.entries(raw.notifiedCycles)) {
+      const key = safeKey(rawKey);
+      if (!key) continue;
+      const ms = Date.parse(String(value));
+      if (Number.isFinite(ms)) {
+        notifiedCycles[key] = new Date(ms).toISOString();
+      }
+    }
+  }
+  return {
+    notifiedCycles: pruneCycleMap(notifiedCycles, MAX_BUDGET_NOTIFIED_CYCLES)
+  };
+}
+
+function normalizeDigestState(raw) {
+  const lastSentKey = typeof raw?.lastSentKey === 'string' ? raw.lastSentKey.trim() : '';
+  return { lastSentKey };
+}
+
+function normalizeHistory(raw) {
+  return appendAlertHistory(Array.isArray(raw) ? raw : [], null, DEFAULT_MAX_HISTORY_ENTRIES);
+}
+
 function resolveNowMs(now) {
   if (typeof now === 'function') {
     const val = now();
@@ -114,12 +150,17 @@ function createElectronNotificationService({
 } = {}) {
   let detectorState = emptyResetDetectorState();
   let desktopNotifiedCycles = {};
+  let history = [];
+  let budgetState = { notifiedCycles: {} };
+  let digestState = { lastSentKey: '' };
   let stateLoaded = false;
   let lastPersistedJson = '';
 
   let liveDispatcher = null;
   let liveDispatcherKey = '';
+  let liveAppLocale = '';
   let localUpdateQueue = Promise.resolve();
+  let lastFailedDigestAttempt = { key: '', atMs: 0 };
 
   function loadStateOnce() {
     if (stateLoaded) return;
@@ -136,10 +177,16 @@ function createElectronNotificationService({
       if (isPlainObject(parsed)) {
         detectorState = normalizeResetDetectorState(parsed.detectorState);
         desktopNotifiedCycles = normalizeDesktopCycles(parsed.desktopNotifiedCycles);
+        history = normalizeHistory(parsed.history);
+        budgetState = normalizeBudgetState(parsed.budgetState);
+        digestState = normalizeDigestState(parsed.digestState);
         lastPersistedJson = JSON.stringify({
           version: STATE_VERSION,
           detectorState,
-          desktopNotifiedCycles
+          desktopNotifiedCycles,
+          history,
+          budgetState,
+          digestState
         });
       }
     } catch (error) {
@@ -154,7 +201,10 @@ function createElectronNotificationService({
     const payload = {
       version: STATE_VERSION,
       detectorState,
-      desktopNotifiedCycles
+      desktopNotifiedCycles,
+      history,
+      budgetState,
+      digestState
     };
     const serialized = JSON.stringify(payload);
     if (serialized === lastPersistedJson) return;
@@ -166,6 +216,12 @@ function createElectronNotificationService({
         logger.warn(`Could not persist notification state: ${error.message}`);
       }
     }
+  }
+
+  function recordHistory(entry) {
+    loadStateOnce();
+    history = appendAlertHistory(history, entry, DEFAULT_MAX_HISTORY_ENTRIES);
+    persistState();
   }
 
   function resolveAppLocale(settings, overrideLocale = '') {
@@ -194,6 +250,7 @@ function createElectronNotificationService({
     severity = '',
     colorKey = '',
     accentColor = '',
+    silent = false,
     event = null,
     test = false
   }) {
@@ -210,6 +267,7 @@ function createElectronNotificationService({
         ...(severity ? { severity } : {}),
         ...(colorKey ? { colorKey } : {}),
         ...(accentColor ? { accentColor } : {}),
+        ...(silent ? { silent: true } : {}),
         event,
         test
       });
@@ -248,6 +306,7 @@ function createElectronNotificationService({
       severity: desktopPayload.severity || '',
       colorKey: desktopPayload.colorKey || '',
       accentColor: desktopPayload.accentColor || '',
+      silent: Boolean(desktopPayload?.silent),
       event
     });
     if (result.ok && cycleKey) {
@@ -257,7 +316,8 @@ function createElectronNotificationService({
   }
 
   function ensureLiveDispatcher(cfg, secrets, appLocale = '') {
-    const key = JSON.stringify({ cfg, secrets, appLocale });
+    liveAppLocale = appLocale || '';
+    const key = JSON.stringify({ cfg, secrets, appLocale: liveAppLocale });
     if (!liveDispatcher) {
       liveDispatcher = createNotificationDispatcher({
         config: cfg,
@@ -265,7 +325,8 @@ function createElectronNotificationService({
         fetch,
         createSmtpSender,
         onDesktopNotify: dispatchDesktopForEvent,
-        appLocale: () => resolveAppLocale(null, appLocale),
+        onHistoryRecord: recordHistory,
+        appLocale: () => resolveAppLocale(null, liveAppLocale),
         logger,
         now
       });
@@ -312,6 +373,10 @@ function createElectronNotificationService({
     const formatCfg = normalizeNotificationConfig(
       fromHub && isPlainObject(options?.hubConfig) ? options.hubConfig : settings?.notifications
     );
+    const quiet = isWithinQuietHours(formatCfg.quietHours, resolveNowMs(now), formatCfg.timeZone);
+    if (!fromHub && quiet.active && quiet.mode === 'suppress') {
+      return { ok: false, skipped: true, reason: 'quiet_hours', cycleKey };
+    }
     const desktopPayload = formatResetDesktopNotification(event, {
       timeZone: formatCfg.timeZone,
       language: formatCfg.language,
@@ -328,6 +393,7 @@ function createElectronNotificationService({
       severity: desktopPayload.severity,
       colorKey: desktopPayload.colorKey,
       accentColor: desktopPayload.accentColor,
+      silent: Boolean(rawEvent?.silent || (quiet.active && quiet.mode === 'silent')),
       event
     });
     if (!result.ok) {
@@ -413,6 +479,108 @@ function createElectronNotificationService({
     return promise;
   }
 
+  async function runLocalStatsUpdate(stats, { settings, hubMode } = {}) {
+    const effectiveMode = hubMode ?? settings?.hubMode ?? 'local';
+    if (effectiveMode !== 'local') {
+      return { skipped: true, reason: 'hub_managed', budgetEvents: [], digestSent: false };
+    }
+    if (!isPlainObject(stats)) {
+      return { skipped: true, reason: 'no_stats', budgetEvents: [], digestSent: false };
+    }
+
+    loadStateOnce();
+    const cfg = normalizeNotificationConfig(settings?.notifications);
+    if (!cfg.enabled) {
+      return { skipped: true, reason: 'disabled', budgetEvents: [], digestSent: false };
+    }
+
+    const secrets = extractNotificationSecrets(settings);
+    const nowMs = resolveNowMs(now);
+    const appLocale = resolveAppLocale(settings);
+    let budgetEvents = [];
+    let budgetResult = null;
+    let digestSent = false;
+    let digestResult = null;
+
+    if (cfg.budget?.enabled) {
+      const evaluated = evaluateBudgetAlerts(stats, cfg.budget, budgetState, {
+        nowMs,
+        timeZone: cfg.timeZone
+      });
+      budgetEvents = evaluated.events;
+      budgetState = evaluated.nextBudgetState;
+      persistState();
+      if (budgetEvents.length > 0) {
+        const dispatcher = ensureLiveDispatcher(cfg, secrets, appLocale);
+        budgetResult = await dispatcher.dispatchBudgetEvents(budgetEvents);
+      }
+    }
+
+    if (cfg.digest?.enabled) {
+      const dueAtMs = nextDigestTimeMs(cfg.digest, digestState.lastSentKey, nowMs, cfg.timeZone);
+      if (typeof dueAtMs === 'number' && Number.isFinite(dueAtMs) && dueAtMs <= nowMs) {
+        const periodKey = currentDigestKey(cfg.digest, nowMs, cfg.timeZone);
+        const recentlyFailed = lastFailedDigestAttempt.key === periodKey
+          && (nowMs - lastFailedDigestAttempt.atMs) < 300_000;
+        if (!recentlyFailed) {
+          const report = buildDigestReport(stats, stats?.limits || null, {
+            frequency: cfg.digest.frequency,
+            nowMs,
+            timeZone: cfg.timeZone
+          });
+          const dispatcher = ensureLiveDispatcher(cfg, secrets, appLocale);
+          digestResult = await dispatcher.sendDigest(report);
+          if (digestResult?.ok) {
+            digestState = { lastSentKey: report.periodKey || periodKey };
+            lastFailedDigestAttempt = { key: '', atMs: 0 };
+            persistState();
+            digestSent = true;
+          } else if (Array.isArray(digestResult?.activeChannels) && digestResult.activeChannels.length > 0) {
+            lastFailedDigestAttempt = { key: periodKey, atMs: nowMs };
+          }
+        }
+      }
+    }
+
+    return {
+      skipped: false,
+      budgetEvents,
+      budgetResult,
+      digestSent,
+      digestResult
+    };
+  }
+
+  function handleLocalStatsUpdate(stats, context = {}) {
+    const run = () => runLocalStatsUpdate(stats, context);
+    const promise = localUpdateQueue.then(run, run);
+    localUpdateQueue = promise.then(() => {}, () => {});
+    return promise;
+  }
+
+  async function sendDigestNow({ stats, limits, config, secrets, appLocale } = {}) {
+    loadStateOnce();
+    const cfg = normalizeNotificationConfig(config);
+    const resolvedSecrets = extractNotificationSecrets(secrets);
+    const nowMs = resolveNowMs(now);
+    const report = buildDigestReport(
+      isPlainObject(stats) ? stats : {},
+      isPlainObject(limits) ? limits : (isPlainObject(stats?.limits) ? stats.limits : null),
+      {
+        frequency: cfg.digest?.frequency || 'daily',
+        nowMs,
+        timeZone: cfg.timeZone
+      }
+    );
+    const dispatcher = ensureLiveDispatcher(cfg, resolvedSecrets, resolveAppLocale(null, appLocale));
+    return dispatcher.sendDigest(report);
+  }
+
+  function getHistory() {
+    loadStateOnce();
+    return history.map((item) => ({ ...item }));
+  }
+
   function testDesktop({ title, body, config, settings, appLocale } = {}) {
     if (title !== undefined || body !== undefined) {
       const finalTitle = String(title || 'QuotaPulse').trim() || 'QuotaPulse';
@@ -495,15 +663,21 @@ function createElectronNotificationService({
     return {
       version: STATE_VERSION,
       detectorState: normalizeResetDetectorState(detectorState),
-      desktopNotifiedCycles: { ...desktopNotifiedCycles }
+      desktopNotifiedCycles: { ...desktopNotifiedCycles },
+      history: history.map((item) => ({ ...item })),
+      budgetState: normalizeBudgetState(budgetState),
+      digestState: normalizeDigestState(digestState)
     };
   }
 
   return {
     extractSecrets: extractNotificationSecrets,
+    getHistory,
     getRedactedConfig,
     getState,
     handleLocalLimitsUpdate,
+    handleLocalStatsUpdate,
+    sendDigestNow,
     showDesktopResetNotification,
     testDesktop,
     testEmail,

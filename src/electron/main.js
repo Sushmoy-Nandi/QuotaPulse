@@ -2348,7 +2348,7 @@ function resolveDesktopNotificationIcon({ provider = '', localIconRelPath = '', 
   return undefined;
 }
 
-function showNativeDesktopNotification({ title, body, provider, localIconRelPath, includeLogo }) {
+function showNativeDesktopNotification({ title, body, provider, localIconRelPath, includeLogo, silent }) {
   if (!Notification.isSupported()) {
     return { ok: false, error: 'Desktop notifications are not supported on this system' };
   }
@@ -2356,7 +2356,8 @@ function showNativeDesktopNotification({ title, body, provider, localIconRelPath
   const notification = new Notification({
     title: String(title || 'QuotaPulse'),
     body: String(body || ''),
-    ...(icon ? { icon } : {})
+    ...(icon ? { icon } : {}),
+    ...(silent ? { silent: true } : {})
   });
   notification.on('click', () => {
     try { focusExistingWindow(); } catch (_) {}
@@ -4597,6 +4598,11 @@ function startLocalCollector() {
           .handleLocalLimitsUpdate(visibleSummary.limits, { settings, hubMode: 'local' })
           .catch((error) => console.warn(`[notifications] local update failed: ${error?.message || error}`));
       }
+      if (localNotifyEligible && visibleSummary) {
+        void ensureNotificationService()
+          .handleLocalStatsUpdate(visibleSummary, { settings, hubMode: 'local' })
+          .catch((error) => console.warn(`[notifications] local stats update failed: ${error?.message || error}`));
+      }
     },
     onDiagnosticEvent: recordDiagnosticEvent,
     onError: (error, reason) => sendStatus(false, { reason: `${reason}:${error.message}` })
@@ -6477,6 +6483,25 @@ function isAllowedExternalUrl(value) {
   let parsed;
   try { parsed = new URL(String(value || '')); }
   catch (_) { return false; }
+  if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+    const rawHubUrl = typeof settings?.hubUrl === 'string' ? settings.hubUrl.trim() : '';
+    if (rawHubUrl) {
+      try {
+        const hubParsed = new URL(rawHubUrl);
+        if (
+          (hubParsed.protocol === 'http:' || hubParsed.protocol === 'https:')
+          && parsed.origin === hubParsed.origin
+          && !parsed.username
+          && !parsed.password
+          && !parsed.search
+          && !parsed.hash
+          && (parsed.pathname === '' || parsed.pathname === '/')
+        ) {
+          return true;
+        }
+      } catch (_) {}
+    }
+  }
   if (parsed.protocol !== 'https:') return false;
   const enterpriseHost = settings?.copilotEnterpriseHost || process.env.COPILOT_ENTERPRISE_HOST || process.env.GITHUB_ENTERPRISE_HOST || '';
   if (isAllowedVerificationUrl(value, enterpriseHost)) return true;
@@ -7584,6 +7609,143 @@ app.whenReady().then(() => {
       runtimeLabel: 'QuotaPulse'
     });
   });
+
+  ipcMain.handle('notifications:getHistory', async () => {
+    const svc = ensureNotificationService();
+    if (settings.hubMode === 'host') {
+      if (embeddedHub?.hub && typeof embeddedHub.hub.getNotificationHistory === 'function') {
+        const raw = embeddedHub.hub.getNotificationHistory();
+        const history = Array.isArray(raw)
+          ? raw
+          : (Array.isArray(raw?.history) ? raw.history : (Array.isArray(raw?.items) ? raw.items : []));
+        return { ok: true, mode: 'host', history };
+      }
+      if (!embeddedHub?.hub) {
+        return {
+          ok: false,
+          mode: 'host',
+          hubUnavailable: true,
+          history: [],
+          error: embeddedHubError?.message || 'Embedded Hub is unavailable'
+        };
+      }
+      return { ok: true, mode: 'host', history: svc.getHistory() };
+    }
+    if (settings.hubMode === 'client') {
+      const endpoint = notificationsEndpoint('/history');
+      if (!endpoint) {
+        return { ok: false, mode: 'client', history: [], error: 'Hub is not configured' };
+      }
+      try {
+        const response = await fetch(endpoint.url, {
+          headers: endpoint.headers,
+          signal: AbortSignal.timeout(15_000)
+        });
+        const body = await response.json().catch(() => null);
+        if (!response.ok) {
+          return {
+            ok: false,
+            mode: 'client',
+            history: [],
+            error: body?.error || `Hub returned HTTP ${response.status}`
+          };
+        }
+        const history = Array.isArray(body)
+          ? body
+          : (Array.isArray(body?.history) ? body.history : (Array.isArray(body?.items) ? body.items : []));
+        return { ok: true, mode: 'client', history };
+      } catch (error) {
+        return {
+          ok: false,
+          mode: 'client',
+          history: [],
+          error: error?.message || 'Could not reach the Hub'
+        };
+      }
+    }
+    return { ok: true, mode: 'local', history: svc.getHistory() };
+  });
+
+  ipcMain.handle('notifications:sendDigestNow', async () => {
+    const svc = ensureNotificationService();
+    if (settings.hubMode === 'host') {
+      if (!embeddedHub?.hub) {
+        return { ok: false, error: embeddedHubError?.message || 'Embedded Hub is unavailable' };
+      }
+      if (typeof embeddedHub.hub.updateNotificationSecrets === 'function') {
+        embeddedHub.hub.updateNotificationSecrets(svc.extractSecrets(settings));
+      }
+      if (typeof embeddedHub.hub.sendNotificationDigest === 'function') {
+        return embeddedHub.hub.sendNotificationDigest();
+      }
+    }
+    if (settings.hubMode === 'client') {
+      const endpoint = notificationsEndpoint('/digest');
+      if (!endpoint) {
+        return { ok: false, error: 'Hub is not configured' };
+      }
+      try {
+        const response = await fetch(endpoint.url, {
+          method: 'POST',
+          headers: {
+            ...endpoint.headers,
+            'content-type': 'application/json'
+          },
+          body: JSON.stringify({}),
+          signal: AbortSignal.timeout(30_000)
+        });
+        const body = await response.json().catch(() => null);
+        if (!response.ok) {
+          return { ok: false, error: body?.error || `Hub returned HTTP ${response.status}` };
+        }
+        return body || { ok: true };
+      } catch (error) {
+        return { ok: false, error: error?.message || 'Could not reach the Hub' };
+      }
+    }
+    const activeStats = latestStats || localStats || null;
+    return svc.sendDigestNow({
+      stats: activeStats,
+      limits: activeStats?.limits,
+      config: settings.notifications,
+      secrets: svc.extractSecrets(settings),
+      appLocale: trayMenuLocale()
+    });
+  });
+
+  ipcMain.handle('notifications:setupTelegramWebhook', async () => {
+    if (settings.hubMode !== 'client') {
+      return {
+        ok: false,
+        error: 'Connect to your Cloudflare Worker Hub in Multi-device Sync first.'
+      };
+    }
+    const { url: hubUrl, secret } = effectiveHubConfig();
+    if (!hubUrl) {
+      return {
+        ok: false,
+        error: 'Connect to your Cloudflare Worker Hub in Multi-device Sync first.'
+      };
+    }
+    try {
+      const response = await fetch(`${hubUrl.replace(/\/$/, '')}/api/telegram/setup-webhook`, {
+        method: 'POST',
+        headers: {
+          ...(secret ? { authorization: `Bearer ${secret}` } : {}),
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({}),
+        signal: AbortSignal.timeout(25_000)
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        return { ok: false, error: body?.error || `Hub returned HTTP ${response.status}` };
+      }
+      return body || { ok: true };
+    } catch (error) {
+      return { ok: false, error: error?.message || 'Could not reach the Hub' };
+    }
+  });
   ipcMain.handle('sessionUsageArchive:clear', () => {
     if (isExternalAgentActive()) return { ok: false, error: 'agentActive' };
     try {
@@ -8089,6 +8251,71 @@ app.whenReady().then(() => {
     });
     if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true };
     return { ok: true, dir: result.filePaths[0] };
+  });
+  function sanitizeExportFilename(rawName, ext, fallback) {
+    const base = path.basename(String(rawName || '')).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim();
+    const chosen = base && base !== '.' && base !== '..' ? base : fallback;
+    return chosen.toLowerCase().endsWith(ext) ? chosen : `${chosen}${ext}`;
+  }
+  ipcMain.handle('usage:exportCsv', async (_event, csvText, defaultFilename) => {
+    if (typeof csvText !== 'string' || csvText.length > 20 * 1024 * 1024) {
+      return { ok: false, canceled: false, error: 'Invalid CSV data' };
+    }
+    const safeName = sanitizeExportFilename(defaultFilename, '.csv', 'quotapulse-usage.csv');
+    const baseDir = settings.exportDir || app.getPath('downloads') || app.getPath('home');
+    const result = await dialog.showSaveDialog({
+      defaultPath: path.join(baseDir, safeName),
+      filters: [{ name: 'CSV Files', extensions: ['csv'] }]
+    });
+    if (result.canceled || !result.filePath) {
+      return { ok: false, canceled: true };
+    }
+    try {
+      await fs.promises.writeFile(result.filePath, csvText, 'utf8');
+      return { ok: true, canceled: false, filePath: result.filePath };
+    } catch (error) {
+      return { ok: false, canceled: false, error: error?.message || 'Could not write CSV file' };
+    }
+  });
+  ipcMain.handle('usage:saveCardPng', async (_event, dataUrl, defaultFilename) => {
+    if (typeof dataUrl !== 'string' || !/^data:image\/png;base64,/.test(dataUrl) || dataUrl.length > 20 * 1024 * 1024) {
+      return { ok: false, canceled: false, error: 'Invalid PNG image data' };
+    }
+    const base64Body = dataUrl.slice('data:image/png;base64,'.length);
+    const buffer = Buffer.from(base64Body, 'base64');
+    if (buffer.length < 8 || !buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+      return { ok: false, canceled: false, error: 'Invalid PNG image data' };
+    }
+    const safeName = sanitizeExportFilename(defaultFilename, '.png', 'quotapulse-usage-card.png');
+    const baseDir = settings.exportDir || app.getPath('downloads') || app.getPath('home');
+    const result = await dialog.showSaveDialog({
+      defaultPath: path.join(baseDir, safeName),
+      filters: [{ name: 'PNG Image', extensions: ['png'] }]
+    });
+    if (result.canceled || !result.filePath) {
+      return { ok: false, canceled: true };
+    }
+    try {
+      await fs.promises.writeFile(result.filePath, buffer);
+      return { ok: true, canceled: false, filePath: result.filePath };
+    } catch (error) {
+      return { ok: false, canceled: false, error: error?.message || 'Could not save PNG image' };
+    }
+  });
+  ipcMain.handle('usage:copyCardPng', (_event, dataUrl) => {
+    if (typeof dataUrl !== 'string' || !/^data:image\/png;base64,/.test(dataUrl) || dataUrl.length > 20 * 1024 * 1024) {
+      return { ok: false, error: 'Invalid PNG image data' };
+    }
+    try {
+      const image = nativeImage.createFromDataURL(dataUrl);
+      if (!image || image.isEmpty()) {
+        return { ok: false, error: 'Invalid PNG image data' };
+      }
+      clipboard.writeImage(image);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error?.message || 'Could not copy PNG image' };
+    }
   });
   ipcMain.handle('session:getDetail', (_event, args) => {
     const { client, sessionId, period, sessionCost } = args || {};

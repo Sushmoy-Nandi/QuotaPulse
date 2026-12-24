@@ -49,6 +49,7 @@
                 <select id="languageInput">
                   <option value="auto" data-i18n="settings.language.auto">Auto (system)</option>
                   <option value="en" data-i18n="settings.language.english">English</option>
+                  <option value="bn" data-i18n="settings.language.bengali">বাংলা</option>
                   <option value="zh-TW" data-i18n="settings.language.zhTW">繁體中文</option>
                   <option value="zh-CN" data-i18n="settings.language.zhCN">简体中文</option>
                   <option value="ko" data-i18n="settings.language.korean">한국어</option>
@@ -596,6 +597,13 @@
                 <div class="settings-actions">
                   <button id="exportNowButton" type="button" data-i18n="settings.export.manualNow">Manual export…</button>
                 </div>
+              </div>
+              <div class="export-share-row">
+                <div class="settings-actions export-share-actions">
+                  <button id="exportUsageCsvButton" type="button" data-i18n="settings.export.csvButton">Export usage CSV</button>
+                  <button id="shareUsageCardButton" type="button" data-i18n="settings.export.cardButton">Share usage card (PNG)</button>
+                </div>
+                <div id="exportUsageStatus" class="notifications-test-status hidden" role="status" aria-live="polite"></div>
               </div>
             </div>
             <div id="modelAliasesAccountGroup" class="settings-group cursor-account-group">
@@ -1526,6 +1534,126 @@
               </div>
             </div>
             <div class="settings-subgroup notifications-subsection">
+              <div class="settings-group-header"><span data-i18n="settings.notifications.quietHoursTitle">Quiet hours (Do Not Disturb)</span></div>
+              <label class="checkbox-label settings-item">
+                <span class="settings-item-text">
+                  <span class="settings-item-title" data-i18n="settings.notifications.quietHoursEnabled">Enable quiet hours</span>
+                </span>
+                <input id="notificationsQuietHoursEnabledInput" type="checkbox" />
+                <span class="settings-note settings-item-desc" data-i18n="settings.notifications.quietHoursDesc">Silence or pause live quota alerts during your sleep or focus hours.</span>
+              </label>
+              <div id="notificationsQuietHoursFields" class="notifications-channel-fields hidden">
+                <div class="notifications-equal-grid">
+                  <div class="settings-field notifications-field">
+                    <label for="notificationsQuietHoursStartInput" data-i18n="settings.notifications.quietHoursStart">Start time</label>
+                    <input id="notificationsQuietHoursStartInput" type="time" value="01:00" />
+                  </div>
+                  <div class="settings-field notifications-field">
+                    <label for="notificationsQuietHoursEndInput" data-i18n="settings.notifications.quietHoursEnd">End time</label>
+                    <input id="notificationsQuietHoursEndInput" type="time" value="07:00" />
+                  </div>
+                </div>
+                <div class="settings-row notifications-row">
+                  <label for="notificationsQuietHoursModeInput" data-i18n="settings.notifications.quietHoursMode">Behavior</label>
+                  <select id="notificationsQuietHoursModeInput">
+                    <option value="silent" data-i18n="settings.notifications.quietHoursModeSilent">Deliver silently (no sound)</option>
+                    <option value="suppress" data-i18n="settings.notifications.quietHoursModeSuppress">Pause alerts until quiet hours end</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div class="settings-subgroup notifications-subsection">
+              <div class="settings-group-header"><span data-i18n="settings.notifications.budgetTitle">Budget alerts</span></div>
+              <label class="checkbox-label settings-item">
+                <span class="settings-item-text">
+                  <span class="settings-item-title" data-i18n="settings.notifications.budgetEnabled">Enable cost limit alerts</span>
+                </span>
+                <input id="notificationsBudgetEnabledInput" type="checkbox" />
+                <span class="settings-note settings-item-desc" data-i18n="settings.notifications.budgetDesc">Alert when today or this month crosses your spending cap.</span>
+              </label>
+              <div id="notificationsBudgetFields" class="notifications-channel-fields hidden">
+                <div class="notifications-equal-grid">
+                  <div class="settings-field notifications-field">
+                    <label for="notificationsBudgetDailyUsdInput" data-i18n="settings.notifications.budgetDailyUsd">Daily cap (USD)</label>
+                    <input id="notificationsBudgetDailyUsdInput" type="number" min="0" max="1000000" step="0.5" value="0" />
+                  </div>
+                  <div class="settings-field notifications-field">
+                    <label for="notificationsBudgetMonthlyUsdInput" data-i18n="settings.notifications.budgetMonthlyUsd">Monthly cap (USD)</label>
+                    <input id="notificationsBudgetMonthlyUsdInput" type="number" min="0" max="1000000" step="1" value="0" />
+                  </div>
+                </div>
+                <div class="settings-row notifications-row">
+                  <label for="notificationsBudgetWarningPercentInput" data-i18n="settings.notifications.budgetWarningPercent">Warning at (%)</label>
+                  <input id="notificationsBudgetWarningPercentInput" type="number" min="1" max="100" value="80" />
+                </div>
+                <p class="settings-note" data-i18n="settings.notifications.budgetHint">Set 0 to disable a cap. Alerts trigger at the warning percentage and at 100%.</p>
+              </div>
+            </div>
+            <div class="settings-subgroup notifications-subsection">
+              <div class="settings-group-header"><span data-i18n="settings.notifications.digestTitle">Summary digest</span></div>
+              <label class="checkbox-label settings-item">
+                <span class="settings-item-text">
+                  <span class="settings-item-title" data-i18n="settings.notifications.digestEnabled">Enable scheduled summary</span>
+                </span>
+                <input id="notificationsDigestEnabledInput" type="checkbox" />
+                <span class="settings-note settings-item-desc" data-i18n="settings.notifications.digestDesc">Send a periodic usage, cost, and quota health summary via Telegram, email, or webhook.</span>
+              </label>
+              <div id="notificationsDigestFields" class="notifications-channel-fields hidden">
+                <div class="settings-row notifications-row">
+                  <label for="notificationsDigestFrequencyInput" data-i18n="settings.notifications.digestFrequency">Frequency</label>
+                  <select id="notificationsDigestFrequencyInput">
+                    <option value="daily" data-i18n="settings.notifications.digestDaily">Daily</option>
+                    <option value="weekly" data-i18n="settings.notifications.digestWeekly">Weekly</option>
+                  </select>
+                </div>
+                <div class="settings-row notifications-row">
+                  <label for="notificationsDigestHourInput" data-i18n="settings.notifications.digestHour">Send hour</label>
+                  <select id="notificationsDigestHourInput">
+                    <option value="0">12:00 AM</option>
+                    <option value="1">1:00 AM</option>
+                    <option value="2">2:00 AM</option>
+                    <option value="3">3:00 AM</option>
+                    <option value="4">4:00 AM</option>
+                    <option value="5">5:00 AM</option>
+                    <option value="6">6:00 AM</option>
+                    <option value="7">7:00 AM</option>
+                    <option value="8">8:00 AM</option>
+                    <option value="9">9:00 AM</option>
+                    <option value="10">10:00 AM</option>
+                    <option value="11">11:00 AM</option>
+                    <option value="12">12:00 PM</option>
+                    <option value="13">1:00 PM</option>
+                    <option value="14">2:00 PM</option>
+                    <option value="15">3:00 PM</option>
+                    <option value="16">4:00 PM</option>
+                    <option value="17">5:00 PM</option>
+                    <option value="18">6:00 PM</option>
+                    <option value="19">7:00 PM</option>
+                    <option value="20">8:00 PM</option>
+                    <option value="21">9:00 PM</option>
+                    <option value="22">10:00 PM</option>
+                    <option value="23" selected>11:00 PM</option>
+                  </select>
+                </div>
+                <div id="notificationsDigestDayRow" class="settings-row notifications-row hidden">
+                  <label for="notificationsDigestDayInput" data-i18n="settings.notifications.digestDay">Day of week</label>
+                  <select id="notificationsDigestDayInput">
+                    <option value="0" data-i18n="settings.notifications.weekday.0">Sunday</option>
+                    <option value="1" data-i18n="settings.notifications.weekday.1">Monday</option>
+                    <option value="2" data-i18n="settings.notifications.weekday.2">Tuesday</option>
+                    <option value="3" data-i18n="settings.notifications.weekday.3">Wednesday</option>
+                    <option value="4" data-i18n="settings.notifications.weekday.4">Thursday</option>
+                    <option value="5" data-i18n="settings.notifications.weekday.5" selected>Friday</option>
+                    <option value="6" data-i18n="settings.notifications.weekday.6">Saturday</option>
+                  </select>
+                </div>
+              </div>
+              <div class="settings-actions">
+                <button id="notificationsDigestSendNowButton" type="button" data-i18n="settings.notifications.digestSendNow">Send summary now</button>
+              </div>
+              <div id="notificationsDigestStatus" class="notifications-test-status hidden" role="status" aria-live="polite"></div>
+            </div>
+            <div class="settings-subgroup notifications-subsection">
               <div class="settings-group-header"><span data-i18n="settings.notifications.desktopTitle">Desktop</span></div>
               <label class="checkbox-label settings-item">
                 <span class="settings-item-text">
@@ -1680,9 +1808,19 @@
                   <input id="notificationsTelegramSilentInput" type="checkbox" />
                   <span class="settings-note settings-item-desc" data-i18n="settings.notifications.telegramSilentDesc">Deliver Telegram alerts without notification sound.</span>
                 </label>
-                <div class="settings-actions">
+                <label class="checkbox-label settings-item">
+                  <span class="settings-item-text">
+                    <span class="settings-item-title" data-i18n="settings.notifications.telegramCommandsEnabled">Enable interactive bot commands</span>
+                  </span>
+                  <input id="notificationsTelegramCommandsEnabledInput" type="checkbox" />
+                  <span class="settings-note settings-item-desc" data-i18n="settings.notifications.telegramCommandsDesc">Reply to /status, /today, /next, /mute, and /unmute directly in Telegram via your Worker Hub.</span>
+                </label>
+                <p class="settings-note" data-i18n="settings.notifications.telegramCommandsHint">Available commands: /status, /today, /next, /mute &lt;provider&gt; 2h, /unmute &lt;provider&gt;</p>
+                <div class="settings-actions notifications-telegram-actions">
                   <button id="notificationsTestTelegramButton" type="button" data-i18n="settings.notifications.testTelegram">Send test Telegram</button>
+                  <button id="notificationsTelegramSetupWebhookButton" type="button" data-i18n="settings.notifications.telegramSetupWebhook">Activate bot commands on Hub</button>
                 </div>
+                <div id="notificationsTelegramWebhookStatus" class="notifications-test-status hidden" role="status" aria-live="polite"></div>
                 <pre id="notificationsTelegramDiagnostics" class="notifications-diagnostics hidden" role="status" aria-live="polite"></pre>
               </div>
             </div>
@@ -1699,6 +1837,7 @@
                   <label for="notificationsWebhookUrlInput" data-i18n="settings.notifications.webhookUrl">Webhook URL</label>
                   <input id="notificationsWebhookUrlInput" type="url" spellcheck="false" placeholder="https://ntfy.sh/my-topic" />
                 </div>
+                <p class="settings-note" data-i18n="settings.notifications.webhookRichHint">Discord and Slack webhook URLs automatically receive color-coded rich embed cards.</p>
                 <div class="settings-field notifications-field">
                   <div class="notifications-secret-label-row">
                     <label for="notificationsWebhookBearerTokenInput" data-i18n="settings.notifications.webhookBearerToken">Bearer token</label>
@@ -1735,6 +1874,13 @@
               <div class="settings-actions">
                 <button id="notificationsSaveButton" type="button" data-i18n="settings.notifications.save">Save notification settings</button>
               </div>
+            </div>
+            <div class="settings-subgroup notifications-subsection notifications-history-subsection">
+              <div class="notifications-history-header">
+                <div class="settings-group-header"><span data-i18n="settings.notifications.historyTitle">Alert history</span></div>
+                <button id="notificationsHistoryRefreshButton" type="button" class="inline-link" data-i18n="settings.notifications.historyRefresh">Refresh</button>
+              </div>
+              <div id="notificationsHistoryList" class="notifications-history-list" role="log" aria-live="polite"></div>
             </div>
           </div>
         </div>
@@ -1778,6 +1924,12 @@
               </label>
               <div id="syncClientStatus" class="hub-status" hidden></div>
               <div id="hubBuildStatus" class="hub-status hub-build-status" role="status" hidden></div>
+              <div class="hub-web-dashboard-row">
+                <div class="settings-actions">
+                  <button id="openHubWebDashboardButton" type="button" data-i18n="settings.sync.openWebDashboard">Open Mobile Web Dashboard</button>
+                </div>
+                <p class="settings-note" data-i18n="settings.sync.openWebDashboardHint">Open your Hub URL on phone or browser to check live quotas and alerts anywhere.</p>
+              </div>
             </div>
             <div id="hubHostFields" class="hub-mode-fields hidden">
               <label><span data-i18n="settings.sync.port">Port</span><input id="hubPortInput" type="number" min="1" max="65535" spellcheck="false" /></label>
@@ -1864,6 +2016,26 @@
         <div class="app-update-popover-actions">
           <button id="appUpdatePopoverAction" class="app-update-popover-primary" type="button"></button>
           <button id="appUpdatePopoverRelease" class="inline-link hidden" type="button" data-i18n="settings.appUpdate.viewRelease">View release</button>
+        </div>
+      </div>
+      <div id="usageCardModal" class="usage-card-modal hidden" role="dialog" aria-modal="true" aria-labelledby="usageCardModalTitle">
+        <div class="usage-card-modal-backdrop" data-usage-card-close></div>
+        <div class="usage-card-modal-dialog">
+          <div class="usage-card-modal-header">
+            <strong id="usageCardModalTitle" data-i18n="settings.export.cardTitle">QuotaPulse Usage Card</strong>
+            <button id="usageCardCloseIconButton" type="button" class="usage-card-modal-close" title="Close" aria-label="Close" data-i18n-title="settings.export.cardClose" data-i18n-aria-label="settings.export.cardClose">
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>
+            </button>
+          </div>
+          <div class="usage-card-preview-wrap">
+            <img id="usageCardPreviewImage" class="usage-card-preview-image" alt="QuotaPulse Usage Card" />
+          </div>
+          <div id="usageCardModalStatus" class="notifications-test-status hidden" role="status" aria-live="polite"></div>
+          <div class="usage-card-modal-actions">
+            <button id="usageCardCopyButton" type="button" data-i18n="settings.export.cardCopy">Copy image</button>
+            <button id="usageCardSaveButton" type="button" class="usage-card-primary-btn" data-i18n="settings.export.cardSave">Save PNG</button>
+            <button id="usageCardCloseButton" type="button" data-i18n="settings.export.cardClose">Close</button>
+          </div>
         </div>
       </div>
     </main>

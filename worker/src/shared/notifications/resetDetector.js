@@ -14,6 +14,7 @@ const {
   DEFAULT_USAGE_THRESHOLDS,
   parseUsageThresholds
 } = require('./config');
+const { findBestAlternateAccount } = require('./advisors');
 const { buildResetEvent } = require('./payload');
 
 const DETECTOR_STATE_VERSION = 1;
@@ -246,9 +247,10 @@ function createEventForWindow({
   burnRatePercentPerHour,
   previousResetsAt,
   resetsAt,
-  nowMs
+  nowMs,
+  limits = null
 }) {
-  return buildResetEvent({
+  const baseEvent = buildResetEvent({
     event,
     cycleKey,
     provider,
@@ -271,6 +273,17 @@ function createEventForWindow({
     resetsAt,
     occurredAt: new Date(nowMs).toISOString()
   });
+
+  if (
+    limits
+    && (baseEvent.event === 'threshold' || baseEvent.event === 'burn_rate' || baseEvent.event === 'pre_reset')
+  ) {
+    const suggestedAlternate = findBestAlternateAccount(limits, baseEvent);
+    if (suggestedAlternate) {
+      return buildResetEvent({ ...baseEvent, suggestedAlternate });
+    }
+  }
+  return baseEvent;
 }
 
 function clampInt(value, min, max, fallback) {
@@ -635,7 +648,8 @@ function detectLimitResets(previousLimits, nextLimits, state, options = {}) {
             thresholdPercent: highestCrossed,
             previousResetsAt: prev.resetsAt,
             resetsAt: effectiveResetsAtIso,
-            nowMs
+            nowMs,
+            limits: nextLimits
           }));
         }
       }
@@ -670,7 +684,8 @@ function detectLimitResets(previousLimits, nextLimits, state, options = {}) {
           minutesUntilReset: Math.max(1, Math.round(msUntilReset / 60_000)),
           previousResetsAt: prev.resetsAt,
           resetsAt: effectiveResetsAtIso,
-          nowMs
+          nowMs,
+          limits: nextLimits
         }));
       }
     }
@@ -708,7 +723,8 @@ function detectLimitResets(previousLimits, nextLimits, state, options = {}) {
           burnRatePercentPerHour: Math.round(nextBurnRatePerMs * 3_600_000 * 10) / 10,
           previousResetsAt: prev.resetsAt,
           resetsAt: effectiveResetsAtIso,
-          nowMs
+          nowMs,
+          limits: nextLimits
         }));
       }
     }
@@ -1033,7 +1049,8 @@ function detectScheduledLimitAlerts(limits, state, options = {}) {
             minutesUntilReset: Math.max(1, Math.round(msUntilReset / 60_000)),
             previousResetsAt: snap.resetsAtIso,
             resetsAt: snap.resetsAtIso,
-            nowMs: cfg.nowMs
+            nowMs: cfg.nowMs,
+            limits
           }));
         }
       }

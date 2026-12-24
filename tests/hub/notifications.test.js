@@ -1017,3 +1017,427 @@ test('Hub dispatches usage threshold alerts to Telegram even when notifyOnReset 
     fs.rmSync(dataFile, { force: true });
   }
 });
+
+test('Node Hub serves GET / and GET /manifest.webmanifest as static PWA shell with zero secrets or private data', async () => {
+  const dataFile = tempDataFile();
+  const botToken = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw';
+  const hub = createHub({
+    port: 0,
+    host: '127.0.0.1',
+    secret: 'hub-secret-key',
+    dataFile,
+    logger: { error() {}, warn() {} },
+    notificationConfig: {
+      enabled: true,
+      recipients: ['private-user@example.com'],
+      telegram: { chatIds: ['987654321'] }
+    },
+    notificationSecrets: {
+      notifyTelegramBotToken: botToken,
+      notifyWebhookBearerToken: 'wh-secret-bearer'
+    }
+  });
+
+  await hub.start();
+  try {
+    hub.ingest({
+      deviceId: 'private-dev-id',
+      updatedAt: new Date().toISOString(),
+      today: { totalTokens: 99_000, costUsd: 2.5 },
+      limits: limitsSnapshot({
+        updatedAt: new Date().toISOString(),
+        resetsAt: new Date(Date.now() + 3600_000).toISOString(),
+        usedPercent: 30
+      })
+    });
+
+    const { port } = hub.server.address();
+    const origin = `http://127.0.0.1:${port}`;
+
+    const rootRes = await fetch(`${origin}/`);
+    assert.equal(rootRes.status, 200);
+    assert.equal(rootRes.headers.get('content-type'), 'text/html; charset=utf-8');
+    assert.equal(rootRes.headers.get('cache-control'), 'no-store');
+    const html = await rootRes.text();
+    assert.match(html, /<!DOCTYPE html>/i);
+    assert.match(html, /manifest\.webmanifest/);
+    assert.doesNotMatch(
+      html,
+      /hub-secret-key|123456789:AAH|wh-secret-bearer|private-user@example\.com|987654321|private-dev-id/
+    );
+
+    const manifestRes = await fetch(`${origin}/manifest.webmanifest`);
+    assert.equal(manifestRes.status, 200);
+    assert.equal(manifestRes.headers.get('content-type'), 'application/manifest+json; charset=utf-8');
+    const manifestRaw = await manifestRes.text();
+    const manifest = JSON.parse(manifestRaw);
+    assert.equal(manifest.start_url, '/');
+    assert.equal(manifest.display, 'standalone');
+    assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 1);
+    assert.doesNotMatch(
+      manifestRaw,
+      /hub-secret-key|123456789:AAH|wh-secret-bearer|private-user@example\.com|private-dev-id/
+    );
+  } finally {
+    await hub.stop();
+    fs.rmSync(dataFile, { force: true });
+  }
+});
+
+test('Node Hub GET /api/notifications/history and getNotificationHistory() persist alert deliveries, enforce auth, cap at 50, and stay out of getStats()', async () => {
+  const dataFile = tempDataFile();
+  const botToken = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw';
+  const hub = createHub({
+    port: 0,
+    host: '127.0.0.1',
+    secret: 'shh',
+    dataFile,
+    logger: { error() {}, warn() {} },
+    fetchImpl: async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    notificationConfig: {
+      enabled: true,
+      notifyOnReset: true,
+      desktopEnabled: false,
+      telegramEnabled: true,
+      webhookEnabled: true,
+      telegram: { chatIds: ['123456789'] },
+      webhook: { url: 'https://hooks.example/history', retries: 0 }
+    },
+    notificationSecrets: {
+      notifyTelegramBotToken: botToken,
+      notifyWebhookBearerToken: 'super-secret-wh'
+    }
+  });
+
+  await hub.start();
+  try {
+    const { port } = hub.server.address();
+    const origin = `http://127.0.0.1:${port}`;
+
+    assert.equal((await fetch(`${origin}/api/notifications/history`)).status, 401);
+    assert.deepEqual(hub.getNotificationHistory(), { ok: true, items: [] });
+
+    const t0 = new Date(Date.now() - 40_000).toISOString();
+    const t1 = new Date().toISOString();
+    hub.ingest({
+      deviceId: 'dev-a',
+      updatedAt: t0,
+      limits: limitsSnapshot({ updatedAt: t0, resetsAt: new Date(Date.now() + 3600_000).toISOString(), usedPercent: 75 })
+    });
+    hub.ingest({
+      deviceId: 'dev-a',
+      updatedAt: t1,
+      limits: limitsSnapshot({ updatedAt: t1, resetsAt: new Date(Date.now() + 21600_000).toISOString(), usedPercent: 0 })
+    });
+    await hub.flushNotifications();
+
+    const httpRes = await fetch(`${origin}/api/notifications/history`, {
+      headers: { authorization: 'Bearer shh' }
+    });
+    assert.equal(httpRes.status, 200);
+    const body = await httpRes.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.items.length, 1);
+    assert.equal(body.items[0].event, 'reset');
+    assert.equal(body.items[0].provider, 'claude');
+    assert.equal(body.items[0].ok, true);
+    assert.deepEqual(hub.getNotificationHistory(), body);
+    assert.doesNotMatch(JSON.stringify(body), /123456789:AAH|super-secret-wh/);
+
+    // Persisted in dataFile without secrets and excluded from getStats() & /api/health.
+    const rawDisk = fs.readFileSync(dataFile, 'utf8');
+    assert.doesNotMatch(rawDisk, /123456789:AAH|super-secret-wh/);
+    assert.equal(JSON.parse(rawDisk).notifications.history.length, 1);
+    assert.equal('notifications' in hub.getStats(), false);
+    assert.doesNotMatch(JSON.stringify(hub.getStats()), /hooks\.example|super-secret-wh/);
+    const health = await (await fetch(`${origin}/api/health`)).json();
+    assert.doesNotMatch(JSON.stringify(health), /notifications|hooks\.example|super-secret-wh/i);
+  } finally {
+    await hub.stop();
+  }
+
+  // Persisted history survives restart and caps at 50 entries on load.
+  const seeded = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+  seeded.notifications.history = Array.from({ length: 60 }, (_, idx) => ({
+    id: `hist-${idx}`,
+    event: 'reset',
+    title: `Alert ${idx}`,
+    botToken: 'MUST_BE_STRIPPED'
+  }));
+  fs.writeFileSync(dataFile, JSON.stringify(seeded), 'utf8');
+
+  const restarted = createHub({
+    port: 0,
+    host: '127.0.0.1',
+    secret: 'shh',
+    dataFile,
+    logger: { error() {}, warn() {} }
+  });
+  try {
+    const hist = restarted.getNotificationHistory();
+    assert.equal(hist.items.length, 50);
+    assert.equal(hist.items[0].id, 'hist-0');
+    assert.doesNotMatch(JSON.stringify(hist), /MUST_BE_STRIPPED/);
+  } finally {
+    await restarted.stop();
+    fs.rmSync(dataFile, { force: true });
+  }
+});
+
+test('Node Hub triggers and deduplicates budget alerts on ingest and persists budget state', async () => {
+  const dataFile = tempDataFile();
+  let currentMs = Date.parse('2026-12-24T12:00:00.000Z');
+  const calls = [];
+  const hub = createHub({
+    port: 0,
+    host: '127.0.0.1',
+    secret: 'shh',
+    dataFile,
+    now: () => currentMs,
+    logger: { error() {}, warn() {} },
+    fetchImpl: async (url, init = {}) => {
+      calls.push({ url: String(url), body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    },
+    notificationConfig: {
+      enabled: true,
+      timeZone: 'UTC',
+      notifyOnReset: false,
+      webhookEnabled: true,
+      budget: {
+        enabled: true,
+        dailyUsd: 10,
+        monthlyUsd: 100,
+        warningPercent: 80
+      },
+      webhook: { url: 'https://hooks.example/hub-budget', retries: 0 }
+    }
+  });
+
+  try {
+    hub.ingest({
+      deviceId: 'dev-a',
+      updatedAt: new Date(currentMs).toISOString(),
+      today: { totalTokens: 100_000, costUsd: 8.5 },
+      month: { totalTokens: 500_000, costUsd: 25.0 }
+    });
+    await hub.flushNotifications();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].body.event, 'budget');
+    assert.equal(calls[0].body.severity, 'warning');
+
+    // Second ingest still in warning zone -> deduplicated.
+    currentMs += 60_000;
+    hub.ingest({
+      deviceId: 'dev-a',
+      updatedAt: new Date(currentMs).toISOString(),
+      today: { totalTokens: 110_000, costUsd: 9.1 },
+      month: { totalTokens: 510_000, costUsd: 25.6 }
+    });
+    await hub.flushNotifications();
+    assert.equal(calls.length, 1);
+
+    // Crossing 100% triggers exhausted once.
+    currentMs += 60_000;
+    hub.ingest({
+      deviceId: 'dev-a',
+      updatedAt: new Date(currentMs).toISOString(),
+      today: { totalTokens: 140_000, costUsd: 11.2 },
+      month: { totalTokens: 540_000, costUsd: 27.7 }
+    });
+    await hub.flushNotifications();
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].body.severity, 'exhausted');
+
+    const persisted = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+    assert.ok(Object.keys(persisted.notifications.budget.notifiedCycles).length >= 2);
+    assert.equal(hub.getNotificationHistory().items.length, 2);
+  } finally {
+    await hub.stop();
+    fs.rmSync(dataFile, { force: true });
+  }
+});
+
+test('Node Hub POST /api/notifications/digest, sendNotificationDigest(), and periodic digest timer work and clean up on stop', async () => {
+  const dataFile = tempDataFile();
+  let currentMs = Date.parse('2026-12-24T22:55:00.000Z');
+  const calls = [];
+  const hub = createHub({
+    port: 0,
+    host: '127.0.0.1',
+    secret: 'shh',
+    dataFile,
+    now: () => currentMs,
+    digestCheckIntervalMs: 20,
+    logger: { error() {}, warn() {} },
+    fetchImpl: async (url, init = {}) => {
+      calls.push({ url: String(url), body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    },
+    notificationConfig: {
+      enabled: true,
+      timeZone: 'UTC',
+      notifyOnReset: false,
+      webhookEnabled: true,
+      digest: { enabled: true, frequency: 'daily', hour: 23 },
+      webhook: { url: 'https://hooks.example/hub-digest', retries: 0 }
+    }
+  });
+
+  await hub.start();
+  try {
+    const { port } = hub.server.address();
+    const origin = `http://127.0.0.1:${port}`;
+
+    assert.equal((await fetch(`${origin}/api/notifications/digest`, { method: 'POST' })).status, 401);
+
+    hub.ingest({
+      deviceId: 'dev-a',
+      updatedAt: new Date(currentMs).toISOString(),
+      today: { totalTokens: 300_000, costUsd: 4.2 },
+      month: { totalTokens: 1_500_000, costUsd: 21.0 }
+    });
+
+    // 1. HTTP POST /api/notifications/digest
+    const httpRes = await fetch(`${origin}/api/notifications/digest`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer shh' }
+    });
+    assert.equal(httpRes.status, 200);
+    const httpBody = await httpRes.json();
+    assert.equal(httpBody.ok, true);
+    assert.equal(httpBody.report.today.totalTokens, 300_000);
+    assert.equal(calls.length, 1);
+
+    // 2. Direct Electron Host-mode method hub.sendNotificationDigest()
+    const directRes = await hub.sendNotificationDigest({ frequency: 'weekly' });
+    assert.equal(directRes.ok, true);
+    assert.equal(directRes.report.frequency, 'weekly');
+    assert.equal(calls.length, 2);
+
+    // 3. Periodic timer fires once clock crosses 23:00 UTC and deduplicates thereafter.
+    currentMs = Date.parse('2026-12-24T23:00:05.000Z');
+    await waitFor(() => calls.length >= 3, 1500);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(calls.length, 3);
+    const persisted = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+    assert.equal(persisted.notifications.digest.lastSentKey, 'daily:2026-12-24');
+    assert.equal(hub.getNotificationHistory().items.length, 3);
+  } finally {
+    await hub.stop();
+  }
+
+  // Verify timer is stopped after hub.stop(): advancing to next day produces zero calls.
+  currentMs = Date.parse('2026-12-25T23:00:05.000Z');
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(calls.length, 3);
+  fs.rmSync(dataFile, { force: true });
+});
+
+test('Node Hub POST /api/telegram/setup-webhook and POST /api/telegram/webhook enforce secret token, chat allowlist, and commands', async () => {
+  const dataFile = tempDataFile();
+  const botToken = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw';
+  let currentMs = Date.parse('2026-12-24T12:00:00.000Z');
+  const calls = [];
+
+  const hub = createHub({
+    port: 0,
+    host: '127.0.0.1',
+    secret: 'shh',
+    dataFile,
+    now: () => currentMs,
+    logger: { error() {}, warn() {} },
+    fetchImpl: async (url, init = {}) => {
+      calls.push({ url: String(url), body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ ok: true, result: { message_id: calls.length } }), { status: 200 });
+    },
+    notificationConfig: {
+      enabled: true,
+      timeZone: 'UTC',
+      notifyOnReset: true,
+      telegramEnabled: true,
+      telegram: { chatIds: ['123456789'], commandsEnabled: true }
+    },
+    notificationSecrets: {
+      notifyTelegramBotToken: botToken
+    }
+  });
+
+  await hub.start();
+  try {
+    const { port } = hub.server.address();
+    const origin = `http://127.0.0.1:${port}`;
+
+    assert.equal((await fetch(`${origin}/api/telegram/setup-webhook`, { method: 'POST' })).status, 401);
+
+    const setupRes = await fetch(`${origin}/api/telegram/setup-webhook`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer shh', 'x-forwarded-proto': 'https' }
+    });
+    assert.equal(setupRes.status, 200);
+    const setupBody = await setupRes.json();
+    assert.equal(setupBody.ok, true);
+    assert.equal(calls.length, 2);
+    const secretToken = calls[0].body.secret_token;
+    assert.match(secretToken, /^[0-9a-f]{48}$/);
+    assert.doesNotMatch(JSON.stringify(setupBody), new RegExp(`${secretToken}|123456789:AAH`));
+
+    calls.length = 0;
+
+    // Missing/wrong secret header rejected with 401.
+    assert.equal((await fetch(`${origin}/api/telegram/webhook`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'bad' },
+      body: '{}'
+    })).status, 401);
+
+    hub.ingest({
+      deviceId: 'dev-a',
+      updatedAt: new Date(currentMs).toISOString(),
+      today: { totalTokens: 250_000, costUsd: 3.1 },
+      limits: limitsSnapshot({
+        updatedAt: new Date(currentMs).toISOString(),
+        resetsAt: '2026-12-24T14:00:00.000Z',
+        usedPercent: 70
+      })
+    });
+    await hub.flushNotifications();
+
+    const postWebhook = (update) => fetch(`${origin}/api/telegram/webhook`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': secretToken },
+      body: JSON.stringify(update)
+    });
+
+    // Unauthorized chat rejected.
+    const unauth = await postWebhook({ message: { chat: { id: 55555555 }, text: '/status' } });
+    assert.equal(unauth.status, 200);
+    assert.deepEqual(await unauth.json(), { ok: true, handled: false });
+    assert.equal(calls.length, 0);
+
+    // /status + /today + /mute claude 2h
+    assert.equal((await postWebhook({ message: { chat: { id: 123456789 }, text: '/status' } })).status, 200);
+    assert.equal((await postWebhook({ message: { chat: { id: 123456789 }, text: '/today' } })).status, 200);
+    assert.equal((await postWebhook({ message: { chat: { id: 123456789 }, text: '/mute claude 2h' } })).status, 200);
+    assert.equal(calls.length, 3);
+    assert.match(calls[0].body.text, /Claude/);
+    assert.match(calls[1].body.text, /250K/);
+
+    // Claude reset is suppressed during the 2h mute window.
+    currentMs += 60_000;
+    hub.ingest({
+      deviceId: 'dev-a',
+      updatedAt: new Date(currentMs).toISOString(),
+      limits: limitsSnapshot({
+        updatedAt: new Date(currentMs).toISOString(),
+        resetsAt: '2026-12-24T19:00:00.000Z',
+        usedPercent: 0
+      })
+    });
+    await hub.flushNotifications();
+    assert.equal(calls.length, 3);
+  } finally {
+    await hub.stop();
+    fs.rmSync(dataFile, { force: true });
+  }
+});

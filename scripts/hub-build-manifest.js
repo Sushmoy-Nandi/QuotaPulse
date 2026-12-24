@@ -28,14 +28,17 @@ const WORKER_SHARED_MODULES = Object.freeze([
   'clientHealth.js',
   'hubProtocol.js',
   'hubBuildIdentity.js',
+  'hub/mobileDashboard.js',
   'notifications/config.js',
   'notifications/visuals.js',
   'notifications/messages.js',
   'notifications/payload.js',
+  'notifications/advisors.js',
   'notifications/resetDetector.js',
   'notifications/webhook.js',
   'notifications/emailApi.js',
   'notifications/telegram.js',
+  'notifications/telegramBot.js',
   'notifications/dispatcher.js'
 ]);
 const WORKER_SHARED_PACKAGE = Object.freeze({

@@ -17,11 +17,32 @@ const DELIVERY_MODES = Object.freeze(['bcc', 'individual']);
 const EMAIL_API_PROVIDERS = Object.freeze(['resend', 'custom']);
 const NOTIFICATION_LANGUAGES = Object.freeze(['auto', 'en', 'bn', 'zh-TW', 'zh-CN', 'ja', 'ko']);
 const STATUS_COLOR_KEYS = Object.freeze(['green', 'yellow', 'orange', 'red', 'blue', 'purple']);
+const QUIET_HOURS_MODES = Object.freeze(['silent', 'suppress']);
+const DIGEST_FREQUENCIES = Object.freeze(['daily', 'weekly']);
 const DEFAULT_STATUS_COLORS = Object.freeze({
   reset: 'green',
   warning: 'yellow',
   exhausted: 'red'
 });
+const DEFAULT_QUIET_HOURS = Object.freeze({
+  enabled: false,
+  start: '01:00',
+  end: '07:00',
+  mode: 'silent'
+});
+const DEFAULT_DIGEST_CONFIG = Object.freeze({
+  enabled: false,
+  frequency: 'daily',
+  hour: 23,
+  dayOfWeek: 5
+});
+const DEFAULT_BUDGET_CONFIG = Object.freeze({
+  enabled: false,
+  dailyUsd: 0,
+  monthlyUsd: 0,
+  warningPercent: 80
+});
+const MAX_BUDGET_USD = 1_000_000;
 const DEFAULT_RESEND_URL = 'https://api.resend.com/emails';
 const MAX_RECIPIENTS = 100;
 const MAX_TELEGRAM_CHAT_IDS = 50;
@@ -72,8 +93,12 @@ const DEFAULT_NOTIFICATION_CONFIG = Object.freeze({
   }),
   telegram: Object.freeze({
     chatIds: Object.freeze([]),
-    disableNotification: false
+    disableNotification: false,
+    commandsEnabled: false
   }),
+  quietHours: DEFAULT_QUIET_HOURS,
+  digest: DEFAULT_DIGEST_CONFIG,
+  budget: DEFAULT_BUDGET_CONFIG,
   webhook: Object.freeze({
     url: '',
     headers: Object.freeze({}),
@@ -105,6 +130,7 @@ const HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,128}$/;
 const TELEGRAM_NUMERIC_CHAT_ID_RE = /^-?[1-9]\d{3,19}$/;
 const TELEGRAM_USERNAME_CHAT_ID_RE = /^@[A-Za-z][A-Za-z0-9_]{3,31}$/;
 const TELEGRAM_BOT_TOKEN_RE = /^\d{5,15}:[A-Za-z0-9_-]{20,128}$/;
+const QUIET_HOURS_TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -123,10 +149,43 @@ function cleanSingleLine(value, maxLength = 256) {
 }
 
 function clampInteger(value, min, max, fallback) {
-  if (value === null || value === undefined || value === '') return fallback;
+  if (value === null || value === undefined || value === '' || typeof value === 'boolean') return fallback;
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return fallback;
   return Math.max(min, Math.min(max, Math.round(parsed)));
+}
+
+function clampUsdAmount(value, fallback = 0) {
+  if (value === null || value === undefined || value === '' || typeof value === 'boolean') return fallback;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  const clamped = Math.max(0, Math.min(MAX_BUDGET_USD, parsed));
+  return Math.round(clamped * 100) / 100;
+}
+
+function validateQuietHoursTime(value) {
+  if (typeof value !== 'string') return false;
+  return QUIET_HOURS_TIME_RE.test(value.trim());
+}
+
+function normalizeQuietHoursTime(value, fallback) {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim();
+  return QUIET_HOURS_TIME_RE.test(trimmed) ? trimmed : fallback;
+}
+
+function isStrictIntegerInRange(value, min, max) {
+  if (typeof value === 'boolean' || value === null || value === undefined) return false;
+  if (typeof value === 'string' && !/^-?\d+$/.test(value.trim())) return false;
+  const num = Number(value);
+  return Number.isInteger(num) && num >= min && num <= max;
+}
+
+function isStrictFiniteNumberInRange(value, min, max) {
+  if (typeof value === 'boolean' || value === null || value === undefined) return false;
+  if (typeof value === 'string' && !value.trim()) return false;
+  const num = Number(value);
+  return Number.isFinite(num) && num >= min && num <= max;
 }
 
 function validateEmailAddress(addr) {
@@ -348,6 +407,8 @@ function hasActiveAlertTriggers(config) {
     || cfg.notifyOnThreshold
     || cfg.notifyOnPreReset
     || cfg.notifyOnBurnRate
+    || cfg.budget?.enabled
+    || cfg.digest?.enabled
   );
 }
 
@@ -484,6 +545,9 @@ function normalizeNotificationConfig(input) {
   const rawSmtp = isPlainObject(raw.smtp) ? raw.smtp : {};
   const rawEmailApi = isPlainObject(raw.emailApi) ? raw.emailApi : {};
   const rawTelegram = isPlainObject(raw.telegram) ? raw.telegram : {};
+  const rawQuietHours = isPlainObject(raw.quietHours) ? raw.quietHours : {};
+  const rawDigest = isPlainObject(raw.digest) ? raw.digest : {};
+  const rawBudget = isPlainObject(raw.budget) ? raw.budget : {};
   const rawWebhook = isPlainObject(raw.webhook) ? raw.webhook : {};
 
   const emailApiProvider = normalizeEnum(
@@ -566,7 +630,26 @@ function normalizeNotificationConfig(input) {
     },
     telegram: {
       chatIds: parseTelegramChatIds(rawTelegram.chatIds),
-      disableNotification: Boolean(rawTelegram.disableNotification)
+      disableNotification: Boolean(rawTelegram.disableNotification),
+      commandsEnabled: Boolean(rawTelegram.commandsEnabled)
+    },
+    quietHours: {
+      enabled: Boolean(rawQuietHours.enabled),
+      start: normalizeQuietHoursTime(rawQuietHours.start, DEFAULT_QUIET_HOURS.start),
+      end: normalizeQuietHoursTime(rawQuietHours.end, DEFAULT_QUIET_HOURS.end),
+      mode: normalizeEnum(rawQuietHours.mode, QUIET_HOURS_MODES, DEFAULT_QUIET_HOURS.mode)
+    },
+    digest: {
+      enabled: Boolean(rawDigest.enabled),
+      frequency: normalizeEnum(rawDigest.frequency, DIGEST_FREQUENCIES, DEFAULT_DIGEST_CONFIG.frequency),
+      hour: clampInteger(rawDigest.hour, 0, 23, DEFAULT_DIGEST_CONFIG.hour),
+      dayOfWeek: clampInteger(rawDigest.dayOfWeek, 0, 6, DEFAULT_DIGEST_CONFIG.dayOfWeek)
+    },
+    budget: {
+      enabled: Boolean(rawBudget.enabled),
+      dailyUsd: clampUsdAmount(rawBudget.dailyUsd, DEFAULT_BUDGET_CONFIG.dailyUsd),
+      monthlyUsd: clampUsdAmount(rawBudget.monthlyUsd, DEFAULT_BUDGET_CONFIG.monthlyUsd),
+      warningPercent: clampInteger(rawBudget.warningPercent, 1, 100, DEFAULT_BUDGET_CONFIG.warningPercent)
     },
     webhook: {
       url: webhookUrl,
@@ -762,6 +845,78 @@ function validateNotificationConfigInput(input) {
     }
   }
 
+  if (isPlainObject(raw.quietHours)) {
+    const qh = raw.quietHours;
+    if (qh.start !== undefined && qh.start !== null && qh.start !== '' && !validateQuietHoursTime(qh.start)) {
+      errors.push({
+        field: 'quietHours.start',
+        message: 'Quiet hours start must be in HH:MM format (00:00-23:59)'
+      });
+    }
+    if (qh.end !== undefined && qh.end !== null && qh.end !== '' && !validateQuietHoursTime(qh.end)) {
+      errors.push({
+        field: 'quietHours.end',
+        message: 'Quiet hours end must be in HH:MM format (00:00-23:59)'
+      });
+    }
+    if (qh.mode !== undefined && qh.mode !== null && qh.mode !== '') {
+      const modeVal = cleanText(qh.mode).toLowerCase();
+      if (!QUIET_HOURS_MODES.includes(modeVal)) {
+        errors.push({
+          field: 'quietHours.mode',
+          message: `Invalid quiet hours mode: ${String(qh.mode)}`
+        });
+      }
+    }
+  }
+
+  if (isPlainObject(raw.digest)) {
+    const dg = raw.digest;
+    if (dg.frequency !== undefined && dg.frequency !== null && dg.frequency !== '') {
+      const freqVal = cleanText(dg.frequency).toLowerCase();
+      if (!DIGEST_FREQUENCIES.includes(freqVal)) {
+        errors.push({
+          field: 'digest.frequency',
+          message: `Invalid digest frequency: ${String(dg.frequency)}`
+        });
+      }
+    }
+    if (dg.hour !== undefined && dg.hour !== null && dg.hour !== '' && !isStrictIntegerInRange(dg.hour, 0, 23)) {
+      errors.push({
+        field: 'digest.hour',
+        message: 'Digest hour must be an integer between 0 and 23'
+      });
+    }
+    if (dg.dayOfWeek !== undefined && dg.dayOfWeek !== null && dg.dayOfWeek !== '' && !isStrictIntegerInRange(dg.dayOfWeek, 0, 6)) {
+      errors.push({
+        field: 'digest.dayOfWeek',
+        message: 'Digest dayOfWeek must be an integer between 0 (Sun) and 6 (Sat)'
+      });
+    }
+  }
+
+  if (isPlainObject(raw.budget)) {
+    const bg = raw.budget;
+    if (bg.dailyUsd !== undefined && bg.dailyUsd !== null && bg.dailyUsd !== '' && !isStrictFiniteNumberInRange(bg.dailyUsd, 0, MAX_BUDGET_USD)) {
+      errors.push({
+        field: 'budget.dailyUsd',
+        message: 'Daily budget must be a finite number between 0 and 1000000'
+      });
+    }
+    if (bg.monthlyUsd !== undefined && bg.monthlyUsd !== null && bg.monthlyUsd !== '' && !isStrictFiniteNumberInRange(bg.monthlyUsd, 0, MAX_BUDGET_USD)) {
+      errors.push({
+        field: 'budget.monthlyUsd',
+        message: 'Monthly budget must be a finite number between 0 and 1000000'
+      });
+    }
+    if (bg.warningPercent !== undefined && bg.warningPercent !== null && bg.warningPercent !== '' && !isStrictIntegerInRange(bg.warningPercent, 1, 100)) {
+      errors.push({
+        field: 'budget.warningPercent',
+        message: 'Budget warning percent must be an integer between 1 and 100'
+      });
+    }
+  }
+
   return {
     ok: errors.length === 0,
     errors,
@@ -847,6 +1002,10 @@ function notificationConfigFromEnv(env = {}) {
   const telegramEnabled = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_TELEGRAM);
   const webhookEnabled = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_WEBHOOK);
   const telegramSilent = parseEnvBoolean(source.TOKEN_MONITOR_TELEGRAM_SILENT);
+  const telegramCommands = parseEnvBoolean(source.TOKEN_MONITOR_TELEGRAM_COMMANDS);
+  const quietHoursEnabled = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_QUIET_HOURS);
+  const digestEnabled = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_DIGEST);
+  const budgetEnabled = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_BUDGET);
   const includeLogo = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_INCLUDE_LOGO);
 
   const envStatusColors = {
@@ -894,7 +1053,26 @@ function notificationConfigFromEnv(env = {}) {
     },
     telegram: {
       chatIds: source.TOKEN_MONITOR_TELEGRAM_CHAT_IDS,
-      ...(telegramSilent !== undefined ? { disableNotification: telegramSilent } : {})
+      ...(telegramSilent !== undefined ? { disableNotification: telegramSilent } : {}),
+      ...(telegramCommands !== undefined ? { commandsEnabled: telegramCommands } : {})
+    },
+    quietHours: {
+      ...(quietHoursEnabled !== undefined ? { enabled: quietHoursEnabled } : {}),
+      ...(source.TOKEN_MONITOR_NOTIFY_QUIET_START !== undefined ? { start: source.TOKEN_MONITOR_NOTIFY_QUIET_START } : {}),
+      ...(source.TOKEN_MONITOR_NOTIFY_QUIET_END !== undefined ? { end: source.TOKEN_MONITOR_NOTIFY_QUIET_END } : {}),
+      ...(source.TOKEN_MONITOR_NOTIFY_QUIET_MODE !== undefined ? { mode: source.TOKEN_MONITOR_NOTIFY_QUIET_MODE } : {})
+    },
+    digest: {
+      ...(digestEnabled !== undefined ? { enabled: digestEnabled } : {}),
+      ...(source.TOKEN_MONITOR_NOTIFY_DIGEST_FREQUENCY !== undefined ? { frequency: source.TOKEN_MONITOR_NOTIFY_DIGEST_FREQUENCY } : {}),
+      ...(source.TOKEN_MONITOR_NOTIFY_DIGEST_HOUR !== undefined ? { hour: source.TOKEN_MONITOR_NOTIFY_DIGEST_HOUR } : {}),
+      ...(source.TOKEN_MONITOR_NOTIFY_DIGEST_DAY !== undefined ? { dayOfWeek: source.TOKEN_MONITOR_NOTIFY_DIGEST_DAY } : {})
+    },
+    budget: {
+      ...(budgetEnabled !== undefined ? { enabled: budgetEnabled } : {}),
+      ...(source.TOKEN_MONITOR_NOTIFY_BUDGET_DAILY_USD !== undefined ? { dailyUsd: source.TOKEN_MONITOR_NOTIFY_BUDGET_DAILY_USD } : {}),
+      ...(source.TOKEN_MONITOR_NOTIFY_BUDGET_MONTHLY_USD !== undefined ? { monthlyUsd: source.TOKEN_MONITOR_NOTIFY_BUDGET_MONTHLY_USD } : {}),
+      ...(source.TOKEN_MONITOR_NOTIFY_BUDGET_WARNING_PERCENT !== undefined ? { warningPercent: source.TOKEN_MONITOR_NOTIFY_BUDGET_WARNING_PERCENT } : {})
     },
     webhook: {
       url: source.TOKEN_MONITOR_WEBHOOK_URL,
@@ -922,14 +1100,19 @@ function notificationConfigFromEnv(env = {}) {
 }
 
 module.exports = {
+  DEFAULT_BUDGET_CONFIG,
   DEFAULT_BURN_RATE_LEAD_MINUTES,
+  DEFAULT_DIGEST_CONFIG,
   DEFAULT_NOTIFICATION_CONFIG,
   DEFAULT_PRE_RESET_MIN_REMAINING_PERCENT,
   DEFAULT_PRE_RESET_MINUTES,
+  DEFAULT_QUIET_HOURS,
   DEFAULT_STATUS_COLORS,
   DEFAULT_USAGE_THRESHOLDS,
+  DIGEST_FREQUENCIES,
   NOTIFICATION_CREDENTIAL_PATHS,
   NOTIFICATION_LANGUAGES,
+  QUIET_HOURS_MODES,
   STATUS_COLOR_KEYS,
   detectorOptionsFromConfig,
   emptyNotificationDocument,
@@ -948,6 +1131,7 @@ module.exports = {
   validateNotificationConfigInput,
   validateNotificationLanguage,
   validateNotificationTimeZone,
+  validateQuietHoursTime,
   validateStatusColorKey,
   validateTelegramBotToken,
   validateTelegramChatId,

@@ -65,7 +65,7 @@ test('webhook strips transport-owned headers, sets credentials omit, and attache
   assert.equal(init.credentials, 'omit');
   assert.equal(init.redirect, 'error');
   assert.equal(init.headers['Content-Type'], 'application/json');
-  assert.equal(init.headers['User-Agent'], 'Token-Monitor');
+  assert.equal(init.headers['User-Agent'], 'QuotaPulse');
   assert.equal(init.headers.Authorization, 'Bearer secret-webhook-token');
   assert.equal(init.headers['X-Custom'], 'team-alerts');
   assert.equal(init.headers.Host, undefined);

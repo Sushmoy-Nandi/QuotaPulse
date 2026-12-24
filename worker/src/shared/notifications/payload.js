@@ -81,6 +81,50 @@ function formatDurationMinutes(minutes) {
   return rem > 0 ? `${hours}h ${rem}m` : `${hours}h`;
 }
 
+function formatCompactTokens(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return '0';
+  if (num >= 1_000_000_000) return `${Number((num / 1_000_000_000).toFixed(2))}B`;
+  if (num >= 1_000_000) return `${Number((num / 1_000_000).toFixed(2))}M`;
+  if (num >= 1_000) return `${Number((num / 1_000).toFixed(1))}K`;
+  return String(Math.round(num));
+}
+
+function formatUsdAmount(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return '$0.00';
+  return `$${num.toFixed(2)}`;
+}
+
+function sanitizeSuggestedAlternate(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const provider = sanitizeHeaderValue(raw.provider).toLowerCase();
+  const accountKey = sanitizeHeaderValue(raw.accountKey);
+  const accountEmail = sanitizeHeaderValue(raw.accountEmail || raw.email);
+  const accountName = sanitizeHeaderValue(raw.accountName);
+  const accountLabel = sanitizeHeaderValue(raw.accountLabel);
+  const accountDisplay = sanitizeHeaderValue(raw.accountDisplay)
+    || accountEmail
+    || accountName
+    || accountLabel
+    || accountKey;
+  const remainingPercent = normalizePercent(raw.remainingPercent);
+  const usedPercent = normalizePercent(raw.usedPercent);
+  if (!accountDisplay || remainingPercent === null) return null;
+  return {
+    provider,
+    accountKey,
+    accountEmail,
+    accountName,
+    accountLabel,
+    accountDisplay,
+    windowLabel: sanitizeHeaderValue(raw.windowLabel) || 'Quota',
+    remainingPercent,
+    usedPercent: usedPercent !== null ? usedPercent : normalizePercent(100 - remainingPercent),
+    resetsAt: normalizeIso(raw.resetsAt)
+  };
+}
+
 function resolveDisplayTimeZone(rawTimeZone) {
   const candidate = typeof rawTimeZone === 'string' ? rawTimeZone.trim() : '';
   if (candidate && candidate.toLowerCase() !== 'auto') {
@@ -169,6 +213,7 @@ function buildResetEvent(input = {}) {
   const minutesUntilReset = normalizePositiveNumber(src.minutesUntilReset, 0);
   const projectedMinutesToExhaustion = normalizePositiveNumber(src.projectedMinutesToExhaustion, 0);
   const burnRatePercentPerHour = normalizePositiveNumber(src.burnRatePercentPerHour, 1);
+  const suggestedAlternate = sanitizeSuggestedAlternate(src.suggestedAlternate);
 
   const fallbackCycleKey = [
     ...(eventType !== 'reset' ? [eventType] : []),
@@ -201,6 +246,7 @@ function buildResetEvent(input = {}) {
     ...(minutesUntilReset !== null ? { minutesUntilReset } : {}),
     ...(projectedMinutesToExhaustion !== null ? { projectedMinutesToExhaustion } : {}),
     ...(burnRatePercentPerHour !== null ? { burnRatePercentPerHour } : {}),
+    ...(suggestedAlternate ? { suggestedAlternate } : {}),
     previousResetsAt,
     resetsAt,
     occurredAt
@@ -412,6 +458,14 @@ function resolveEventCopy(event, options = {}) {
   if (resetsAtDisplay) {
     rows.push({ icon: '🕒', label: resetLabel, value: resetsAtDisplay });
   }
+  if (event.suggestedAlternate) {
+    const altHint = interpolateMessage(msg.backupAccountHint, {
+      account: event.suggestedAlternate.accountDisplay,
+      remaining: formatPercentText(event.suggestedAlternate.remainingPercent)
+    });
+    rows.push({ icon: '💡', label: msg.labelBackupAccount, value: altHint });
+    desktopBody = `${desktopBody} 💡 ${msg.labelBackupAccount}: ${altHint}`;
+  }
   rows.push({ icon: '📅', label: msg.labelDetectedAt, value: occurredAtDisplay });
 
   return {
@@ -586,6 +640,7 @@ function formatResetWebhookPayload(input, options = {}) {
     ...(event.minutesUntilReset !== undefined ? { minutesUntilReset: event.minutesUntilReset } : {}),
     ...(event.projectedMinutesToExhaustion !== undefined ? { projectedMinutesToExhaustion: event.projectedMinutesToExhaustion } : {}),
     ...(event.burnRatePercentPerHour !== undefined ? { burnRatePercentPerHour: event.burnRatePercentPerHour } : {}),
+    ...(event.suggestedAlternate ? { suggestedAlternate: event.suggestedAlternate } : {}),
     resetsAt: event.resetsAt,
     severity: copy.visuals.severity,
     statusColor: copy.visuals.colorKey,
@@ -731,19 +786,561 @@ function formatTestWebhookPayload(runtimeLabel = 'QuotaPulse', options = {}) {
   };
 }
 
+function buildBudgetEvent(input = {}) {
+  const src = input && typeof input === 'object' ? input : {};
+  const period = sanitizeHeaderValue(src.period).toLowerCase() === 'monthly' ? 'monthly' : 'daily';
+  const spendUsd = normalizePositiveNumber(src.spendUsd, 2) ?? 0;
+  const budgetUsd = normalizePositiveNumber(src.budgetUsd, 2) ?? 0;
+  const computedUsed = budgetUsd > 0 ? Math.round(((spendUsd / budgetUsd) * 100) * 10) / 10 : 0;
+  const usedPercent = normalizePositiveNumber(src.usedPercent, 1) ?? computedUsed;
+  const thresholdPercent = normalizePercent(src.thresholdPercent) ?? (usedPercent >= 100 ? 100 : 80);
+  const severity = (
+    sanitizeHeaderValue(src.severity).toLowerCase() === 'exhausted'
+    || thresholdPercent >= 100
+    || usedPercent >= 100
+  )
+    ? 'exhausted'
+    : 'warning';
+  const occurredAt = normalizeIso(src.occurredAt) || new Date().toISOString();
+  const cycleKey = sanitizeHeaderValue(src.cycleKey)
+    || `budget:${period}:${occurredAt.slice(0, period === 'monthly' ? 7 : 10)}:${thresholdPercent}`;
+  const id = sanitizeHeaderValue(src.id) || cycleKey;
+  return {
+    id,
+    cycleKey,
+    event: 'budget',
+    period,
+    severity,
+    thresholdPercent,
+    spendUsd,
+    budgetUsd,
+    usedPercent,
+    provider: 'quotapulse',
+    providerLabel: 'QuotaPulse',
+    occurredAt
+  };
+}
+
+function resolveBudgetCopy(input, options = {}) {
+  const event = buildBudgetEvent(input);
+  const locale = resolveNotificationLanguage(options?.language, options?.appLocale);
+  const msg = getNotificationMessages(locale);
+  const visuals = resolveEventVisuals(event, options);
+  const timeZone = options?.timeZone || '';
+  const periodLabel = event.period === 'monthly' ? msg.labelPeriodMonthly : msg.labelPeriodDaily;
+  const percentText = formatPercentText(event.usedPercent);
+  const thresholdText = formatPercentText(event.thresholdPercent);
+  const spendText = formatUsdAmount(event.spendUsd);
+  const capText = formatUsdAmount(event.budgetUsd);
+  const occurredAtDisplay = formatHumanTimestamp(event.occurredAt, timeZone);
+  const isExceeded = event.severity === 'exhausted';
+  const badge = isExceeded ? msg.badgeBudgetExceeded : msg.badgeBudgetWarning;
+  const headline = interpolateMessage(
+    event.period === 'monthly' ? msg.headlineBudgetMonthly : msg.headlineBudgetDaily,
+    { percent: percentText }
+  );
+  const lead = isExceeded
+    ? interpolateMessage(msg.leadBudgetExceeded, { period: periodLabel })
+    : interpolateMessage(msg.leadBudgetWarning, { threshold: thresholdText, period: periodLabel });
+  const emailSubjectRaw = interpolateMessage(
+    event.period === 'monthly' ? msg.emailSubjectBudgetMonthly : msg.emailSubjectBudgetDaily,
+    { spend: spendText, cap: capText }
+  );
+  const desktopTitleRaw = interpolateMessage(msg.desktopBudgetTitle, {
+    period: periodLabel,
+    percent: percentText
+  });
+  const desktopBody = interpolateMessage(msg.desktopBudgetBody, {
+    period: periodLabel,
+    spend: spendText,
+    cap: capText
+  });
+  const usedBar = renderUsageBar(Math.min(100, event.usedPercent), 10);
+  const rows = [
+    { icon: '💰', label: msg.labelSpend, value: `${spendText} (${percentText})` },
+    { icon: '🎯', label: msg.labelBudgetCap, value: `${capText} (${periodLabel})` },
+    { icon: '📅', label: msg.labelDetectedAt, value: occurredAtDisplay }
+  ];
+
+  return {
+    event,
+    locale,
+    msg,
+    visuals,
+    badge,
+    headline,
+    lead,
+    emailSubject: sanitizeHeaderValue(`${visuals.emoji} ${emailSubjectRaw}`),
+    desktopTitle: sanitizeHeaderValue(`${visuals.emoji} ${desktopTitleRaw}`),
+    desktopBody: sanitizeHeaderValue(desktopBody),
+    usedBar,
+    rows,
+    periodLabel
+  };
+}
+
+function formatBudgetAlertDesktop(event, options = {}) {
+  const copy = resolveBudgetCopy(event, options);
+  return {
+    title: copy.desktopTitle,
+    body: copy.desktopBody,
+    provider: 'quotapulse',
+    providerSlug: copy.visuals.providerSlug,
+    localIconRelPath: copy.visuals.localIconRelPath,
+    includeLogo: copy.visuals.includeLogo,
+    severity: copy.visuals.severity,
+    colorKey: copy.visuals.colorKey,
+    accentColor: copy.visuals.hex,
+    language: copy.locale
+  };
+}
+
+function formatBudgetAlertEmail(event, options = {}) {
+  const copy = resolveBudgetCopy(event, options);
+  const textLines = [
+    `${copy.visuals.emoji} ${copy.headline}`,
+    copy.lead,
+    '',
+    ...(copy.usedBar ? [copy.usedBar, ''] : []),
+    ...copy.rows.map((row) => `${row.label}: ${row.value}`)
+  ];
+  const html = buildHtmlEmailCard({
+    visuals: copy.visuals,
+    providerLabel: 'QuotaPulse',
+    badge: copy.badge,
+    headline: copy.headline,
+    lead: copy.lead,
+    usedPercent: Math.min(100, copy.event.usedPercent),
+    rows: copy.rows,
+    footerNote: copy.msg.footerNote
+  });
+  return {
+    subject: copy.emailSubject,
+    text: textLines.join('\n'),
+    html,
+    severity: copy.visuals.severity,
+    colorKey: copy.visuals.colorKey,
+    accentColor: copy.visuals.hex,
+    language: copy.locale
+  };
+}
+
+function formatBudgetAlertTelegram(event, options = {}) {
+  const copy = resolveBudgetCopy(event, options);
+  const body = buildTelegramBody({
+    visuals: copy.visuals,
+    headline: copy.headline,
+    lead: copy.lead,
+    usedBar: copy.usedBar,
+    rows: copy.rows
+  });
+  return {
+    text: body.text,
+    html: body.html,
+    parseMode: 'HTML',
+    photoUrl: copy.visuals.bannerUrl,
+    severity: copy.visuals.severity,
+    colorKey: copy.visuals.colorKey,
+    accentColor: copy.visuals.hex,
+    language: copy.locale
+  };
+}
+
+function formatBudgetAlertWebhook(event, options = {}) {
+  const copy = resolveBudgetCopy(event, options);
+  const ev = copy.event;
+  return {
+    event: 'budget',
+    id: ev.id,
+    cycleKey: ev.cycleKey,
+    period: ev.period,
+    provider: 'quotapulse',
+    providerLabel: 'QuotaPulse',
+    spendUsd: ev.spendUsd,
+    budgetUsd: ev.budgetUsd,
+    usedPercent: ev.usedPercent,
+    thresholdPercent: ev.thresholdPercent,
+    severity: copy.visuals.severity,
+    statusColor: copy.visuals.colorKey,
+    accentColor: copy.visuals.hex,
+    accentColorInt: copy.visuals.colorInt,
+    statusEmoji: copy.visuals.emoji,
+    language: copy.locale,
+    ...(copy.visuals.iconUrl ? { providerIconUrl: copy.visuals.iconUrl } : {}),
+    ...(copy.visuals.bannerUrl ? { providerBannerUrl: copy.visuals.bannerUrl } : {}),
+    title: copy.desktopTitle,
+    message: copy.desktopBody,
+    timestamp: ev.occurredAt
+  };
+}
+
+function resolveDigestCopy(reportInput, options = {}) {
+  const report = reportInput && typeof reportInput === 'object' ? reportInput : {};
+  const frequency = sanitizeHeaderValue(report.frequency).toLowerCase() === 'weekly' ? 'weekly' : 'daily';
+  const locale = resolveNotificationLanguage(options?.language, options?.appLocale);
+  const msg = getNotificationMessages(locale);
+  const visuals = resolveEventVisuals({ event: 'digest', provider: 'quotapulse' }, options);
+  const timeZone = options?.timeZone || '';
+  const generatedAt = normalizeIso(report.generatedAt) || new Date().toISOString();
+  const generatedDisplay = formatHumanTimestamp(generatedAt, timeZone);
+
+  const todayTokens = Number(report.today?.totalTokens) || 0;
+  const todayCost = Number(report.today?.costUsd) || 0;
+  const monthTokens = Number(report.month?.totalTokens) || 0;
+  const monthCost = Number(report.month?.costUsd) || 0;
+  const topTools = Array.isArray(report.topTools) ? report.topTools.slice(0, 4) : [];
+  const topModels = Array.isArray(report.topModels) ? report.topModels.slice(0, 4) : [];
+  const quotaSnapshot = Array.isArray(report.quotaSnapshot) ? report.quotaSnapshot.slice(0, 8) : [];
+
+  const isWeekly = frequency === 'weekly';
+  const primaryCost = isWeekly ? monthCost : todayCost;
+  const badge = isWeekly ? msg.badgeDigestWeekly : msg.badgeDigestDaily;
+  const headline = isWeekly ? msg.headlineDigestWeekly : msg.headlineDigestDaily;
+  const lead = isWeekly ? msg.leadDigestWeekly : msg.leadDigestDaily;
+  const emailSubjectRaw = interpolateMessage(
+    isWeekly ? msg.emailSubjectDigestWeekly : msg.emailSubjectDigestDaily,
+    { cost: formatUsdAmount(primaryCost) }
+  );
+
+  const hasActivity = todayTokens > 0 || todayCost > 0 || monthTokens > 0 || monthCost > 0;
+  const rows = [
+    {
+      icon: '🪙',
+      label: `${msg.labelTodayUsage} (${msg.labelTotalTokens})`,
+      value: `${formatCompactTokens(todayTokens)} · ${formatUsdAmount(todayCost)}`
+    },
+    {
+      icon: '📆',
+      label: `${msg.labelMonthUsage} (${msg.labelTotalCost})`,
+      value: `${formatCompactTokens(monthTokens)} · ${formatUsdAmount(monthCost)}`
+    }
+  ];
+
+  if (topTools.length > 0) {
+    rows.push({
+      icon: '🧩',
+      label: msg.labelTopTools,
+      value: topTools
+        .map((item) => `${sanitizeHeaderValue(item.label || item.id)} (${formatCompactTokens(item.tokens)}, ${formatUsdAmount(item.costUsd)})`)
+        .join(', ')
+    });
+  } else if (!hasActivity) {
+    rows.push({
+      icon: '🧩',
+      label: msg.labelTopTools,
+      value: msg.noActivityYet
+    });
+  }
+
+  if (topModels.length > 0) {
+    rows.push({
+      icon: '🤖',
+      label: msg.labelTopModels,
+      value: topModels
+        .map((item) => `${sanitizeHeaderValue(item.model)} (${formatCompactTokens(item.tokens)})`)
+        .join(', ')
+    });
+  }
+
+  if (quotaSnapshot.length > 0) {
+    rows.push({
+      icon: '📊',
+      label: msg.labelQuotaSnapshot,
+      value: quotaSnapshot
+        .map((item) => {
+          const name = sanitizeHeaderValue(item.providerLabel || item.provider);
+          const rem = formatPercentText(item.remainingPercent);
+          return `${name} ${rem} ${msg.wordLeft}`;
+        })
+        .join(' · ')
+    });
+  }
+
+  rows.push({ icon: '📅', label: msg.labelSentAt, value: generatedDisplay });
+
+  const summaryMessage = hasActivity
+    ? `${msg.labelTodayUsage}: ${formatCompactTokens(todayTokens)} (${formatUsdAmount(todayCost)}) · ${msg.labelMonthUsage}: ${formatCompactTokens(monthTokens)} (${formatUsdAmount(monthCost)})`
+    : msg.noActivityYet;
+
+  return {
+    frequency,
+    periodKey: sanitizeHeaderValue(report.periodKey),
+    generatedAt,
+    locale,
+    msg,
+    visuals,
+    badge,
+    headline,
+    lead,
+    emailSubject: sanitizeHeaderValue(`${visuals.emoji} ${emailSubjectRaw}`),
+    summaryMessage: sanitizeHeaderValue(summaryMessage),
+    rows,
+    today: { totalTokens: todayTokens, costUsd: todayCost },
+    month: { totalTokens: monthTokens, costUsd: monthCost },
+    topTools,
+    topModels,
+    quotaSnapshot
+  };
+}
+
+function formatDigestEmail(report, options = {}) {
+  const copy = resolveDigestCopy(report, options);
+  const textLines = [
+    `${copy.visuals.emoji} ${copy.headline}`,
+    copy.lead,
+    '',
+    ...copy.rows.map((row) => `${row.label}: ${row.value}`)
+  ];
+  const html = buildHtmlEmailCard({
+    visuals: copy.visuals,
+    providerLabel: 'QuotaPulse',
+    badge: copy.badge,
+    headline: copy.headline,
+    lead: copy.lead,
+    usedPercent: null,
+    rows: copy.rows,
+    footerNote: copy.msg.footerNote
+  });
+  return {
+    subject: copy.emailSubject,
+    text: textLines.join('\n'),
+    html,
+    severity: copy.visuals.severity,
+    colorKey: copy.visuals.colorKey,
+    accentColor: copy.visuals.hex,
+    language: copy.locale
+  };
+}
+
+function formatDigestTelegramMessage(report, options = {}) {
+  const copy = resolveDigestCopy(report, options);
+  const body = buildTelegramBody({
+    visuals: copy.visuals,
+    headline: copy.headline,
+    lead: copy.lead,
+    usedBar: '',
+    rows: copy.rows
+  });
+  return {
+    text: body.text,
+    html: body.html,
+    parseMode: 'HTML',
+    photoUrl: copy.visuals.bannerUrl,
+    severity: copy.visuals.severity,
+    colorKey: copy.visuals.colorKey,
+    accentColor: copy.visuals.hex,
+    language: copy.locale
+  };
+}
+
+function formatDigestWebhookPayload(report, options = {}) {
+  const copy = resolveDigestCopy(report, options);
+  return {
+    event: 'digest',
+    frequency: copy.frequency,
+    periodKey: copy.periodKey,
+    provider: 'quotapulse',
+    providerLabel: 'QuotaPulse',
+    today: copy.today,
+    month: copy.month,
+    topTools: copy.topTools,
+    topModels: copy.topModels,
+    quotaSnapshot: copy.quotaSnapshot,
+    severity: copy.visuals.severity,
+    statusColor: copy.visuals.colorKey,
+    accentColor: copy.visuals.hex,
+    accentColorInt: copy.visuals.colorInt,
+    statusEmoji: copy.visuals.emoji,
+    language: copy.locale,
+    ...(copy.visuals.iconUrl ? { providerIconUrl: copy.visuals.iconUrl } : {}),
+    ...(copy.visuals.bannerUrl ? { providerBannerUrl: copy.visuals.bannerUrl } : {}),
+    title: `${copy.visuals.emoji} ${copy.headline}`,
+    message: copy.summaryMessage,
+    timestamp: copy.generatedAt
+  };
+}
+
+function buildRichWebhookFields(canonical) {
+  const src = canonical && typeof canonical === 'object' ? canonical : {};
+  const fields = [];
+  const pushField = (name, value, inline = true) => {
+    const cleanVal = sanitizeHeaderValue(value);
+    if (cleanVal) fields.push({ name, value: cleanVal, inline });
+  };
+
+  if (src.providerLabel || src.provider) {
+    pushField('Provider', src.providerLabel || src.provider, true);
+  }
+  const acct = src.accountEmail || src.accountName || src.accountLabel;
+  if (acct) {
+    pushField('Account', acct, true);
+  }
+  if (src.windowLabel) {
+    pushField('Window', src.windowLabel, true);
+  }
+  if (typeof src.currentUsedPercent === 'number' && Number.isFinite(src.currentUsedPercent)) {
+    const rem = typeof src.remainingPercent === 'number' && Number.isFinite(src.remainingPercent)
+      ? src.remainingPercent
+      : Math.max(0, Math.round((100 - src.currentUsedPercent) * 100) / 100);
+    pushField('Usage', `${formatPercentText(src.currentUsedPercent)} used (${formatPercentText(rem)} left)`, true);
+  }
+  if (typeof src.burnRatePercentPerHour === 'number' && Number.isFinite(src.burnRatePercentPerHour)) {
+    pushField('Burn Rate', `~${src.burnRatePercentPerHour}%/hr`, true);
+  }
+  if (typeof src.projectedMinutesToExhaustion === 'number' && Number.isFinite(src.projectedMinutesToExhaustion)) {
+    pushField('Runs Out In', `~${formatDurationMinutes(src.projectedMinutesToExhaustion)}`, true);
+  }
+  if (src.event === 'budget') {
+    if (typeof src.spendUsd === 'number' && typeof src.budgetUsd === 'number') {
+      pushField('Spend', `${formatUsdAmount(src.spendUsd)} / ${formatUsdAmount(src.budgetUsd)}`, true);
+    }
+    if (typeof src.usedPercent === 'number') {
+      pushField('Budget Used', formatPercentText(src.usedPercent), true);
+    }
+  }
+  if (src.event === 'digest') {
+    if (src.today) {
+      pushField('Today', `${formatCompactTokens(src.today.totalTokens)} tokens (${formatUsdAmount(src.today.costUsd)})`, true);
+    }
+    if (src.month) {
+      pushField('Month', `${formatCompactTokens(src.month.totalTokens)} tokens (${formatUsdAmount(src.month.costUsd)})`, true);
+    }
+    if (Array.isArray(src.topTools) && src.topTools.length > 0) {
+      pushField(
+        'Top Tools',
+        src.topTools.slice(0, 4).map((t) => `${t.label || t.id} (${formatCompactTokens(t.tokens)})`).join(', '),
+        false
+      );
+    }
+  }
+  if (src.suggestedAlternate && typeof src.suggestedAlternate === 'object' && src.suggestedAlternate.accountDisplay) {
+    pushField(
+      'Backup Account',
+      `${src.suggestedAlternate.accountDisplay} (${formatPercentText(src.suggestedAlternate.remainingPercent)} left)`,
+      false
+    );
+  }
+  if (src.resetsAt) {
+    pushField('Resets At', src.resetsAt, true);
+  }
+
+  return fields;
+}
+
+function formatDiscordWebhookPayload(canonicalPayload) {
+  const src = canonicalPayload && typeof canonicalPayload === 'object' ? canonicalPayload : {};
+  const title = sanitizeHeaderValue(src.title) || 'QuotaPulse Notification';
+  const description = sanitizeHeaderValue(src.message);
+  const color = typeof src.accentColorInt === 'number' && Number.isFinite(src.accentColorInt)
+    ? src.accentColorInt
+    : 0x22c55e;
+  const timestamp = normalizeIso(src.timestamp) || new Date().toISOString();
+  const fields = buildRichWebhookFields(src);
+  const embed = {
+    title,
+    ...(description ? { description } : {}),
+    color,
+    ...(typeof src.providerIconUrl === 'string' && src.providerIconUrl ? { thumbnail: { url: src.providerIconUrl } } : {}),
+    fields,
+    footer: { text: 'QuotaPulse' },
+    timestamp
+  };
+  return {
+    username: 'QuotaPulse',
+    embeds: [embed]
+  };
+}
+
+function formatSlackWebhookPayload(canonicalPayload) {
+  const src = canonicalPayload && typeof canonicalPayload === 'object' ? canonicalPayload : {};
+  const title = sanitizeHeaderValue(src.title) || 'QuotaPulse Notification';
+  const text = sanitizeHeaderValue(src.message);
+  const color = typeof src.accentColor === 'string' && src.accentColor.trim()
+    ? src.accentColor.trim()
+    : '#22c55e';
+  const isoTs = normalizeIso(src.timestamp) || new Date().toISOString();
+  const ts = Math.floor(Date.parse(isoTs) / 1000);
+  const richFields = buildRichWebhookFields(src);
+  const fields = richFields.map((f) => ({
+    title: f.name,
+    value: f.value,
+    short: Boolean(f.inline)
+  }));
+  const blocks = [
+    {
+      type: 'section',
+      text: {
+        type: 'mrkdwn',
+        text: text ? `*${title}*\n${text}` : `*${title}*`
+      },
+      ...(typeof src.providerIconUrl === 'string' && src.providerIconUrl
+        ? {
+          accessory: {
+            type: 'image',
+            image_url: src.providerIconUrl,
+            alt_text: sanitizeHeaderValue(src.providerLabel || 'QuotaPulse')
+          }
+        }
+        : {})
+    },
+    ...(richFields.length > 0
+      ? [{
+        type: 'section',
+        fields: richFields.slice(0, 10).map((f) => ({
+          type: 'mrkdwn',
+          text: `*${f.name}:*\n${f.value}`
+        }))
+      }]
+      : []),
+    {
+      type: 'context',
+      elements: [{ type: 'mrkdwn', text: 'QuotaPulse' }]
+    }
+  ];
+
+  return {
+    attachments: [
+      {
+        color,
+        fallback: text ? `${title} — ${text}` : title,
+        title,
+        ...(text ? { text } : {}),
+        ...(typeof src.providerIconUrl === 'string' && src.providerIconUrl ? { thumb_url: src.providerIconUrl } : {}),
+        fields,
+        blocks,
+        footer: 'QuotaPulse',
+        ts
+      }
+    ]
+  };
+}
+
 module.exports = {
   ALERT_EVENT_TYPES,
+  buildBudgetEvent,
   buildNotificationEvent: buildResetEvent,
   buildResetEvent,
+  formatBudgetAlertDesktop,
+  formatBudgetAlertEmail,
+  formatBudgetAlertTelegram,
+  formatBudgetAlertWebhook,
+  formatCompactTokens,
+  formatDigestEmail,
+  formatDigestTelegramMessage,
+  formatDigestWebhookPayload,
+  formatDiscordWebhookPayload,
+  formatDurationMinutes,
   formatHumanTimestamp,
   formatResetDesktopNotification,
   formatResetEmail,
   formatResetTelegramMessage,
   formatResetWebhookPayload,
+  formatSlackWebhookPayload,
   formatTestDesktopNotification,
   formatTestEmail,
   formatTestTelegramMessage,
   formatTestWebhookPayload,
+  formatUsdAmount,
   resolveDisplayTimeZone,
   sanitizeHeaderValue
 };

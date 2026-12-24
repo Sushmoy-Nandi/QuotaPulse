@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const http = require('node:http');
 const path = require('node:path');
 const { URL } = require('node:url');
@@ -24,8 +25,16 @@ const {
   wantsFreshnessEvents,
   wantsMinimalResponse
 } = require('../shared/hubProtocol');
-const { isAuthorized, readJsonBody, sendJson, sendText } = require('../shared/http');
+const { isAuthorized, readJsonBody, sendJson, sendText, timingSafeEqualText } = require('../shared/http');
 const { loadDotEnv, parseArgs, projectRoot, readJson, writeJsonAtomic } = require('../shared/config');
+const { renderMobileDashboardHtml, renderWebManifestJson } = require('../shared/hub/mobileDashboard');
+const {
+  appendAlertHistory,
+  buildDigestReport,
+  currentDigestKey,
+  evaluateBudgetAlerts,
+  nextDigestTimeMs
+} = require('../shared/notifications/advisors');
 const {
   detectorOptionsFromConfig,
   emptyNotificationDocument,
@@ -46,6 +55,11 @@ const {
   recordChannelDeliveries
 } = require('../shared/notifications/resetDetector');
 const { createSmtpSender } = require('../shared/notifications/smtp');
+const { createTelegramSender } = require('../shared/notifications/telegram');
+const {
+  handleTelegramWebhookUpdate,
+  registerTelegramBotWebhook
+} = require('../shared/notifications/telegramBot');
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 const MAX_SSE_ANNOUNCED_CYCLES = 500;
@@ -72,7 +86,38 @@ function normalizeNotificationSecrets(input) {
   };
 }
 
-function normalizeStoredNotifications(raw) {
+function normalizeStoredMutes(rawMutes, nowMs = Date.now()) {
+  const out = {};
+  if (!isPlainObject(rawMutes)) return out;
+  for (const [rawKey, rawUntil] of Object.entries(rawMutes)) {
+    const key = String(rawKey || '').trim().toLowerCase();
+    const untilMs = Number(rawUntil);
+    if (key && Number.isFinite(untilMs) && untilMs > nowMs) {
+      out[key] = Math.round(untilMs);
+    }
+  }
+  return out;
+}
+
+function normalizeStoredBudget(rawBudget) {
+  const notifiedCycles = {};
+  if (isPlainObject(rawBudget) && isPlainObject(rawBudget.notifiedCycles)) {
+    for (const [key, val] of Object.entries(rawBudget.notifiedCycles)) {
+      if (typeof key === 'string' && key.trim() && typeof val === 'string' && val.trim()) {
+        notifiedCycles[key.trim()] = val.trim();
+      }
+    }
+  }
+  return { notifiedCycles };
+}
+
+function normalizeStoredDigest(rawDigest) {
+  return {
+    lastSentKey: typeof rawDigest?.lastSentKey === 'string' ? rawDigest.lastSentKey.trim() : ''
+  };
+}
+
+function normalizeStoredNotifications(raw, nowMs = Date.now()) {
   const src = isPlainObject(raw) ? raw : {};
   const rawDoc = isPlainObject(src.document) ? src.document : null;
   const document = rawDoc
@@ -84,7 +129,11 @@ function normalizeStoredNotifications(raw) {
     : emptyNotificationDocument();
   return {
     document,
-    state: isPlainObject(src.state) ? normalizeResetDetectorState(src.state) : emptyResetDetectorState()
+    state: isPlainObject(src.state) ? normalizeResetDetectorState(src.state) : emptyResetDetectorState(),
+    history: appendAlertHistory(Array.isArray(src.history) ? src.history : [], null),
+    budget: normalizeStoredBudget(src.budget),
+    digest: normalizeStoredDigest(src.digest),
+    mutes: normalizeStoredMutes(src.mutes, nowMs)
   };
 }
 
@@ -109,8 +158,14 @@ function createHub({
   notificationConfig = null,
   notificationSecrets = null,
   fetchImpl = null,
-  onLimitReset = null
+  onLimitReset = null,
+  now = Date.now,
+  digestCheckIntervalMs = 60_000
 } = {}) {
+  function nowMs() {
+    return typeof now === 'function' ? now() : Date.now();
+  }
+
   const store = readJson(dataFile, { version: 1, devices: {} }) || { version: 1, devices: {} };
   if (!store.devices || typeof store.devices !== 'object') store.devices = {};
   // Subscriptions are shared by every device on this hub rather than owned by one
@@ -118,9 +173,10 @@ function createHub({
   if (!store.subscriptions || typeof store.subscriptions !== 'object') {
     store.subscriptions = emptySubscriptionDocument();
   }
-  // Notification config and reset-detector state sit beside devices and
-  // subscriptions. Secrets stay strictly in memory and are never persisted here.
-  store.notifications = normalizeStoredNotifications(store.notifications);
+  // Notification config, alert history, budget/digest state, mutes, and
+  // reset-detector state sit beside devices and subscriptions. Secrets stay
+  // strictly in memory and are never persisted here.
+  store.notifications = normalizeStoredNotifications(store.notifications, nowMs());
   const fallbackNotificationConfig = isPlainObject(notificationConfig)
     ? normalizeNotificationConfig(notificationConfig)
     : null;
@@ -133,16 +189,53 @@ function createHub({
     return fallbackNotificationConfig || store.notifications.document.config;
   }
 
+  function effectiveDetectorOptions(cfg) {
+    const base = detectorOptionsFromConfig(cfg);
+    const currentMs = nowMs();
+    const activeMutes = normalizeStoredMutes(store.notifications.mutes, currentMs);
+    store.notifications.mutes = activeMutes;
+    const tempMuted = Object.keys(activeMutes);
+    if (tempMuted.length === 0) return base;
+    return {
+      ...base,
+      mutedProviders: [...new Set([...(base.mutedProviders || []), ...tempMuted])]
+    };
+  }
+
+  function deriveTelegramWebhookSecret() {
+    const botToken = activeNotificationSecrets.notifyTelegramBotToken;
+    if (!secret || !botToken) return '';
+    return crypto
+      .createHash('sha256')
+      .update(`quotapulse-tg-webhook:${secret}:${botToken}`, 'utf8')
+      .digest('hex')
+      .slice(0, 48);
+  }
+
+  function recordNotificationHistory(entry) {
+    store.notifications.history = appendAlertHistory(store.notifications.history, entry);
+    try {
+      persist();
+    } catch (error) {
+      (logger.warn || logger.error || console.warn)(`Failed to persist alert history: ${error.message}`);
+    }
+  }
+
   const notificationDispatcher = createNotificationDispatcher({
     config: resolveEffectiveNotificationConfig(),
     secrets: activeNotificationSecrets,
     fetch: (...args) => (fetchImpl || globalThis.fetch)(...args),
     createSmtpSender,
+    onHistoryRecord: recordNotificationHistory,
+    mutedUntilByProvider: () => store.notifications.mutes || {},
+    now: nowMs,
     logger
   });
   const pendingNotificationDeliveries = new Set();
   const inFlightCycleKeys = new Set();
   const sseAnnouncedCycleKeys = new Set();
+  let digestTimer = null;
+  let digestInFlight = false;
 
   function rememberSseCycleKey(cycleKey) {
     if (!cycleKey) return;
@@ -162,7 +255,7 @@ function createHub({
   }
 
   function getStats() {
-    const stats = aggregateDevices(Object.values(store.devices), staleAfterMs);
+    const stats = aggregateDevices(Object.values(store.devices), staleAfterMs, nowMs());
     stats.staleAfterMs = staleAfterMs;
     const history = aggregateHistory(Object.values(store.devices));
     stats.historyPreview = historyPreview(history);
@@ -308,6 +401,73 @@ function createHub({
     return task;
   }
 
+  function enqueueBudgetNotificationDelivery(events) {
+    const task = Promise.resolve()
+      .then(() => notificationDispatcher.dispatchBudgetEvents(events))
+      .catch((error) => {
+        (logger.warn || logger.error || console.warn)(`Budget notification dispatch failed: ${error.message}`);
+      })
+      .finally(() => {
+        pendingNotificationDeliveries.delete(task);
+      });
+
+    pendingNotificationDeliveries.add(task);
+    return task;
+  }
+
+  async function maybeSendScheduledDigest() {
+    if (digestInFlight) return false;
+    const effectiveConfig = resolveEffectiveNotificationConfig();
+    const hasExternalChannel = Boolean(
+      effectiveConfig.emailEnabled || effectiveConfig.telegramEnabled || effectiveConfig.webhookEnabled
+    );
+    if (!effectiveConfig.enabled || !effectiveConfig.digest?.enabled || !hasExternalChannel) {
+      return false;
+    }
+    const currentMs = nowMs();
+    const dueAtMs = nextDigestTimeMs(
+      effectiveConfig.digest,
+      store.notifications.digest?.lastSentKey || '',
+      currentMs,
+      effectiveConfig.timeZone
+    );
+    if (dueAtMs === null || dueAtMs > currentMs) {
+      return false;
+    }
+    digestInFlight = true;
+    const task = (async () => {
+      try {
+        const stats = getStats();
+        const report = buildDigestReport(stats, stats.limits, {
+          frequency: effectiveConfig.digest.frequency || 'daily',
+          nowMs: currentMs,
+          timeZone: effectiveConfig.timeZone
+        });
+        const res = await notificationDispatcher.sendDigest(report);
+        if (res?.ok) {
+          store.notifications.digest = {
+            lastSentKey: currentDigestKey(effectiveConfig.digest, currentMs, effectiveConfig.timeZone)
+          };
+          try {
+            persist();
+          } catch (error) {
+            (logger.warn || logger.error || console.warn)(`Failed to persist digest state: ${error.message}`);
+          }
+          return true;
+        }
+        return false;
+      } catch (error) {
+        (logger.warn || logger.error || console.warn)(`Scheduled digest failed: ${error.message}`);
+        return false;
+      } finally {
+        digestInFlight = false;
+        pendingNotificationDeliveries.delete(task);
+      }
+    })();
+    pendingNotificationDeliveries.add(task);
+    return task;
+  }
+
   async function flushNotifications() {
     while (pendingNotificationDeliveries.size > 0) {
       await Promise.allSettled([...pendingNotificationDeliveries]);
@@ -320,20 +480,22 @@ function createHub({
     if (!payload || (!payload.deviceId && !payload.id)) {
       throw new Error('deviceId_required');
     }
+    const currentMs = nowMs();
     const deviceId = String(payload.deviceId || payload.id);
-    const prevLimits = aggregateDevices(Object.values(store.devices), staleAfterMs).limits;
+    const prevLimits = aggregateDevices(Object.values(store.devices), staleAfterMs, currentMs).limits;
     const existing = stripSessionTextFromDeviceRecord(store.devices[deviceId]);
     const incoming = stripSessionTextFromDeviceRecord(payload);
-    const record = mergeDeviceRecord(existing, { ...incoming, receivedAt: new Date().toISOString() });
+    const record = mergeDeviceRecord(existing, { ...incoming, receivedAt: new Date(currentMs).toISOString() });
     store.devices[record.deviceId] = record;
 
     const effectiveConfig = resolveEffectiveNotificationConfig();
-    const nextLimits = aggregateDevices(Object.values(store.devices), staleAfterMs).limits;
+    const nextStats = aggregateDevices(Object.values(store.devices), staleAfterMs, currentMs);
+    const nextLimits = nextStats.limits;
     const { events, nextState, pendingDeliveredChannels } = detectLimitResets(
       prevLimits,
       nextLimits,
       store.notifications.state,
-      detectorOptionsFromConfig(effectiveConfig)
+      { ...effectiveDetectorOptions(effectiveConfig), nowMs: currentMs }
     );
     const notificationsActive = hasActiveAlertTriggers(effectiveConfig);
     if (!notificationsActive) {
@@ -341,11 +503,15 @@ function createHub({
     }
     store.notifications.state = nextState;
 
+    const hasExternalChannel = Boolean(
+      effectiveConfig.emailEnabled || effectiveConfig.telegramEnabled || effectiveConfig.webhookEnabled
+    );
+
     let eventsToDispatch = [];
     if (notificationsActive && events.length > 0) {
       const newEvents = events.filter((event) => !inFlightCycleKeys.has(event.cycleKey));
       if (newEvents.length > 0) {
-        const at = new Date().toISOString();
+        const at = new Date(currentMs).toISOString();
         for (const event of newEvents) {
           if (!sseAnnouncedCycleKeys.has(event.cycleKey)) {
             rememberSseCycleKey(event.cycleKey);
@@ -357,9 +523,6 @@ function createHub({
             }
           }
         }
-        const hasExternalChannel = Boolean(
-          effectiveConfig.emailEnabled || effectiveConfig.telegramEnabled || effectiveConfig.webhookEnabled
-        );
         if (hasExternalChannel) {
           eventsToDispatch = newEvents;
         } else {
@@ -368,15 +531,33 @@ function createHub({
           // and re-emit after restart.
           store.notifications.state = markCyclesNotified(
             store.notifications.state,
-            newEvents.map((event) => event.cycleKey)
+            newEvents.map((event) => event.cycleKey),
+            currentMs
           );
         }
+      }
+    }
+
+    let budgetEventsToDispatch = [];
+    if (effectiveConfig.enabled && effectiveConfig.budget?.enabled && hasExternalChannel) {
+      const { events: budgetEvents, nextBudgetState } = evaluateBudgetAlerts(
+        nextStats,
+        effectiveConfig.budget,
+        store.notifications.budget,
+        { nowMs: currentMs, timeZone: effectiveConfig.timeZone }
+      );
+      store.notifications.budget = nextBudgetState;
+      if (budgetEvents.length > 0) {
+        budgetEventsToDispatch = budgetEvents;
       }
     }
 
     persist();
     if (eventsToDispatch.length > 0) {
       enqueueNotificationDelivery(eventsToDispatch, pendingDeliveredChannels);
+    }
+    if (budgetEventsToDispatch.length > 0) {
+      enqueueBudgetNotificationDelivery(budgetEventsToDispatch);
     }
     if (statsListeners.size > 0) notifyStatsListeners('ingest');
     queueStatsBroadcast();
@@ -509,6 +690,28 @@ function createHub({
     notificationDispatcher.updateConfig(resolveEffectiveNotificationConfig(), activeNotificationSecrets);
   }
 
+  function getNotificationHistory() {
+    return {
+      ok: true,
+      items: Array.isArray(store.notifications.history) ? [...store.notifications.history] : []
+    };
+  }
+
+  async function sendNotificationDigest({ frequency } = {}) {
+    const effectiveConfig = resolveEffectiveNotificationConfig();
+    const stats = getStats();
+    const resolvedFrequency = frequency === 'weekly'
+      ? 'weekly'
+      : (frequency === 'daily' ? 'daily' : (effectiveConfig.digest?.frequency || 'daily'));
+    const report = buildDigestReport(stats, stats.limits, {
+      frequency: resolvedFrequency,
+      nowMs: nowMs(),
+      timeZone: effectiveConfig.timeZone
+    });
+    const result = await notificationDispatcher.sendDigest(report);
+    return { ...result, report };
+  }
+
   async function testNotification(channel, { recipients, chatIds, runtimeLabel = 'QuotaPulse Hub' } = {}) {
     const normalizedChannel = String(channel || '').trim().toLowerCase();
     if (normalizedChannel === 'email') {
@@ -534,6 +737,25 @@ function createHub({
     if (req.method === 'OPTIONS') return sendText(res, 204, '');
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
 
+    // Static Mobile Web Dashboard & PWA manifest — ZERO secrets or private data embedded.
+    if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/') {
+      return sendText(
+        res,
+        200,
+        req.method === 'HEAD' ? '' : renderMobileDashboardHtml(),
+        'text/html; charset=utf-8'
+      );
+    }
+
+    if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/manifest.webmanifest') {
+      return sendText(
+        res,
+        200,
+        req.method === 'HEAD' ? '' : renderWebManifestJson(),
+        'application/manifest+json; charset=utf-8'
+      );
+    }
+
     if (url.pathname === '/api/health') {
       return sendJson(res, 200, {
         ok: true,
@@ -545,6 +767,69 @@ function createHub({
         secretRequired: Boolean(secret),
         now: new Date().toISOString()
       });
+    }
+
+    // Interactive Telegram Bot webhook verifies Telegram's
+    // X-Telegram-Bot-Api-Secret-Token header with constant-time comparison,
+    // and handleTelegramWebhookUpdate strictly allowlists chat.id.
+    if (req.method === 'POST' && url.pathname === '/api/telegram/webhook') {
+      const expectedSecret = deriveTelegramWebhookSecret();
+      const providedSecret = String(req.headers['x-telegram-bot-api-secret-token'] || '').trim();
+      if (!expectedSecret || !providedSecret || !timingSafeEqualText(providedSecret, expectedSecret)) {
+        return sendJson(res, 401, { error: 'unauthorized' });
+      }
+      let update;
+      try {
+        update = await readJsonBody(req);
+      } catch (error) {
+        if (error.code === 'payload_too_large') {
+          res.shouldKeepAlive = false;
+          return sendJson(res, 413, { error: 'payload_too_large', message: error.message }, { connection: 'close' });
+        }
+        return sendJson(res, 400, { error: 'bad_request', message: error.message });
+      }
+      const effectiveConfig = resolveEffectiveNotificationConfig();
+      const botToken = activeNotificationSecrets.notifyTelegramBotToken;
+      if (!effectiveConfig.telegram?.commandsEnabled || !botToken) {
+        return sendJson(res, 200, { ok: true, ignored: true });
+      }
+      const currentMs = nowMs();
+      const stats = getStats();
+      const currentMutes = normalizeStoredMutes(store.notifications.mutes, currentMs);
+      const result = handleTelegramWebhookUpdate(update, {
+        stats,
+        limits: stats.limits,
+        config: effectiveConfig,
+        muteUntilByProvider: currentMutes,
+        nowMs: currentMs
+      });
+      if (result.handled) {
+        const nextMutes = result.nextMuteUntilByProvider || {};
+        if (JSON.stringify(nextMutes) !== JSON.stringify(currentMutes)) {
+          store.notifications.mutes = nextMutes;
+          notificationDispatcher.updateMutedUntil(nextMutes);
+          try {
+            persist();
+          } catch (error) {
+            (logger.warn || logger.error || console.warn)(`Failed to persist Telegram mutes: ${error.message}`);
+          }
+        }
+        const replySender = createTelegramSender(
+          { chatIds: [String(result.chatId)] },
+          {
+            fetch: (...args) => (fetchImpl || globalThis.fetch)(...args),
+            botToken,
+            logger
+          }
+        );
+        await replySender.send({
+          chatIds: [String(result.chatId)],
+          text: result.replyText,
+          html: result.replyHtml,
+          parseMode: result.parseMode || 'HTML'
+        });
+      }
+      return sendJson(res, 200, { ok: true, handled: Boolean(result.handled) });
     }
 
     if (!isAuthorized(req, secret)) return sendJson(res, 401, { error: 'unauthorized' });
@@ -650,6 +935,54 @@ function createHub({
       }
     }
 
+    if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/api/notifications/history') {
+      return sendJson(res, 200, getNotificationHistory());
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/notifications/digest') {
+      try {
+        const payload = await readJsonBody(req);
+        const result = await sendNotificationDigest({ frequency: payload?.frequency });
+        return sendJson(res, 200, result);
+      } catch (error) {
+        if (error.code === 'payload_too_large') {
+          res.shouldKeepAlive = false;
+          return sendJson(res, 413, { error: 'payload_too_large', message: error.message }, { connection: 'close' });
+        }
+        return sendJson(res, 400, { error: 'bad_request', message: error.message });
+      }
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/telegram/setup-webhook') {
+      const botToken = activeNotificationSecrets.notifyTelegramBotToken;
+      if (!secret || !botToken) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: !botToken
+            ? 'Telegram bot token must be configured on the hub'
+            : 'Hub shared secret must be configured to register Telegram webhook'
+        });
+      }
+      const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+      const protocol = forwardedProto === 'https' ? 'https:' : url.protocol;
+      const webhookUrl = `${protocol}//${url.host}/api/telegram/webhook`;
+      const secretToken = deriveTelegramWebhookSecret();
+      const result = await registerTelegramBotWebhook({
+        fetch: (...args) => (fetchImpl || globalThis.fetch)(...args),
+        botToken,
+        webhookUrl,
+        secretToken
+      });
+      return sendJson(res, 200, {
+        ok: Boolean(result.ok),
+        webhookUrl,
+        webhookOk: Boolean(result.webhookOk),
+        commandsOk: Boolean(result.commandsOk),
+        diagnostics: Array.isArray(result.diagnostics) ? result.diagnostics : [],
+        error: result.error || ''
+      });
+    }
+
     if (req.method === 'POST' && url.pathname === '/api/notifications/test') {
       try {
         const payload = await readJsonBody(req);
@@ -690,7 +1023,16 @@ function createHub({
   function start() {
     return new Promise((resolve, reject) => {
       const onError = (err) => { server.off('listening', onListening); reject(err); };
-      const onListening = () => { server.off('error', onError); resolve(); };
+      const onListening = () => {
+        server.off('error', onError);
+        if (digestTimer) clearInterval(digestTimer);
+        const intervalMs = Math.max(10, Number(digestCheckIntervalMs) || 60_000);
+        digestTimer = setInterval(() => {
+          void maybeSendScheduledDigest();
+        }, intervalMs);
+        if (typeof digestTimer.unref === 'function') digestTimer.unref();
+        resolve();
+      };
       server.once('error', onError);
       server.once('listening', onListening);
       server.listen(port, bindHost);
@@ -698,6 +1040,8 @@ function createHub({
   }
 
   async function stop() {
+    if (digestTimer) clearInterval(digestTimer);
+    digestTimer = null;
     if (broadcastTimer) clearTimeout(broadcastTimer);
     broadcastTimer = null;
     for (const client of sseClients) { try { client.res.end(); } catch (_) {} }
@@ -712,7 +1056,8 @@ function createHub({
   return {
     start, stop, server, getStats, getHistory, getDevices, ingest, deleteDevice, onStats, bindHost,
     getSubscriptions, setSubscriptions,
-    getNotifications, setNotifications, updateNotificationSecrets, testNotification, flushNotifications
+    getNotifications, setNotifications, updateNotificationSecrets, testNotification,
+    getNotificationHistory, sendNotificationDigest, flushNotifications
   };
 }
 

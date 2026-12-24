@@ -345,7 +345,11 @@ state.notificationsDirty = false;
 state.notificationsClearSecrets = new Set();
 state.notificationsBusy = false;
 state.notificationsLoading = false;
+state.notificationsHistory = [];
+state.notificationsHistoryLoaded = false;
 let notificationConfigLoadSeq = 0;
+let notificationHistoryLoadSeq = 0;
+let activeUsageCardDataUrl = '';
 state.settingsSections = Object.fromEntries(SETTINGS_SECTION_IDS.map((id) => [id, false]));
 const defaultAppearance = { glassOpacity: 68, glassBlur: 32, backgroundImageOpacity: 28, zoomFactor: 1, systemGlass: true, windowsBackdrop: 'acrylic', macBackdrop: 'vibrancy', reduceMotion: 'system', showLiveDot: true, showToolIcons: true, titleIconOnly: true, showCompactTotalTokens: false, showLiveTokenRate: false, liveTokenRateScope: 'all', compactTokenUnits: 'western', settingsInTitlebar: false };
 let nativeMaterialState = glassRenderingApi.normalizeNativeMaterialState();
@@ -524,6 +528,24 @@ Object.assign(els, {
   notificationsNotifyOnBurnRateInput: document.getElementById('notificationsNotifyOnBurnRateInput'),
   notificationsBurnRateFields: document.getElementById('notificationsBurnRateFields'),
   notificationsBurnRateLeadMinutesInput: document.getElementById('notificationsBurnRateLeadMinutesInput'),
+  notificationsQuietHoursEnabledInput: document.getElementById('notificationsQuietHoursEnabledInput'),
+  notificationsQuietHoursFields: document.getElementById('notificationsQuietHoursFields'),
+  notificationsQuietHoursStartInput: document.getElementById('notificationsQuietHoursStartInput'),
+  notificationsQuietHoursEndInput: document.getElementById('notificationsQuietHoursEndInput'),
+  notificationsQuietHoursModeInput: document.getElementById('notificationsQuietHoursModeInput'),
+  notificationsBudgetEnabledInput: document.getElementById('notificationsBudgetEnabledInput'),
+  notificationsBudgetFields: document.getElementById('notificationsBudgetFields'),
+  notificationsBudgetDailyUsdInput: document.getElementById('notificationsBudgetDailyUsdInput'),
+  notificationsBudgetMonthlyUsdInput: document.getElementById('notificationsBudgetMonthlyUsdInput'),
+  notificationsBudgetWarningPercentInput: document.getElementById('notificationsBudgetWarningPercentInput'),
+  notificationsDigestEnabledInput: document.getElementById('notificationsDigestEnabledInput'),
+  notificationsDigestFields: document.getElementById('notificationsDigestFields'),
+  notificationsDigestFrequencyInput: document.getElementById('notificationsDigestFrequencyInput'),
+  notificationsDigestHourInput: document.getElementById('notificationsDigestHourInput'),
+  notificationsDigestDayRow: document.getElementById('notificationsDigestDayRow'),
+  notificationsDigestDayInput: document.getElementById('notificationsDigestDayInput'),
+  notificationsDigestSendNowButton: document.getElementById('notificationsDigestSendNowButton'),
+  notificationsDigestStatus: document.getElementById('notificationsDigestStatus'),
   notificationsDesktopEnabledInput: document.getElementById('notificationsDesktopEnabledInput'),
   notificationsTestDesktopButton: document.getElementById('notificationsTestDesktopButton'),
   notificationsDesktopStatus: document.getElementById('notificationsDesktopStatus'),
@@ -560,6 +582,9 @@ Object.assign(els, {
   notificationsTelegramBotTokenClearButton: document.getElementById('notificationsTelegramBotTokenClearButton'),
   notificationsTelegramChatIdsInput: document.getElementById('notificationsTelegramChatIdsInput'),
   notificationsTelegramSilentInput: document.getElementById('notificationsTelegramSilentInput'),
+  notificationsTelegramCommandsEnabledInput: document.getElementById('notificationsTelegramCommandsEnabledInput'),
+  notificationsTelegramSetupWebhookButton: document.getElementById('notificationsTelegramSetupWebhookButton'),
+  notificationsTelegramWebhookStatus: document.getElementById('notificationsTelegramWebhookStatus'),
   notificationsTestTelegramButton: document.getElementById('notificationsTestTelegramButton'),
   notificationsTelegramDiagnostics: document.getElementById('notificationsTelegramDiagnostics'),
   notificationsWebhookEnabledInput: document.getElementById('notificationsWebhookEnabledInput'),
@@ -575,6 +600,19 @@ Object.assign(els, {
   notificationsMutedProvidersList: document.getElementById('notificationsMutedProvidersList'),
   notificationsSaveStatus: document.getElementById('notificationsSaveStatus'),
   notificationsSaveButton: document.getElementById('notificationsSaveButton'),
+  notificationsHistoryRefreshButton: document.getElementById('notificationsHistoryRefreshButton'),
+  notificationsHistoryList: document.getElementById('notificationsHistoryList'),
+  openHubWebDashboardButton: document.getElementById('openHubWebDashboardButton'),
+  exportUsageCsvButton: document.getElementById('exportUsageCsvButton'),
+  shareUsageCardButton: document.getElementById('shareUsageCardButton'),
+  exportUsageStatus: document.getElementById('exportUsageStatus'),
+  usageCardModal: document.getElementById('usageCardModal'),
+  usageCardPreviewImage: document.getElementById('usageCardPreviewImage'),
+  usageCardModalStatus: document.getElementById('usageCardModalStatus'),
+  usageCardCopyButton: document.getElementById('usageCardCopyButton'),
+  usageCardSaveButton: document.getElementById('usageCardSaveButton'),
+  usageCardCloseButton: document.getElementById('usageCardCloseButton'),
+  usageCardCloseIconButton: document.getElementById('usageCardCloseIconButton'),
   themePresetChips: document.getElementById('themePresetChips'),
   themeColorGrid: document.getElementById('themeColorGrid'),
   themeCodeInput: document.getElementById('themeCodeInput'),
@@ -756,8 +794,9 @@ function setSettingsSectionExpanded(section, expanded) {
   }
   state.settingsSections[id] = next;
   applySettingsSectionDom(id, next);
-  if (id === 'notifications' && next && !state.notificationsDirty) {
-    void loadNotificationConfig();
+  if (id === 'notifications' && next) {
+    if (!state.notificationsDirty) void loadNotificationConfig();
+    void loadNotificationHistory();
   }
 }
 
@@ -4458,6 +4497,70 @@ function animateLimitResets(snapshot) {
   });
 }
 
+function limitAccountRemainingPercent(provider) {
+  if (!provider || String(provider.status || '').toLowerCase() !== 'ok') return null;
+  const windows = Array.isArray(provider.windows) ? provider.windows : [];
+  let worstUsed = null;
+  for (const win of windows) {
+    if (!win || typeof win !== 'object') continue;
+    if (String(win.boundaryKind || '').toLowerCase() === 'expiry') continue;
+    if (String(win.metric || '').toLowerCase() === 'credits') continue;
+    let used = optionalFiniteNumber(win.usedPercent);
+    const rem = optionalFiniteNumber(win.remainingPercent);
+    if (used === null) {
+      const usedVal = optionalFiniteNumber(win.used);
+      const limitVal = optionalFiniteNumber(win.limit);
+      if (usedVal !== null && limitVal !== null && limitVal > 0) {
+        used = (usedVal / limitVal) * 100;
+      } else if (rem !== null) {
+        used = 100 - rem;
+      }
+    }
+    if (used === null) continue;
+    const clamped = Math.max(0, Math.min(100, used));
+    if (worstUsed === null || clamped > worstUsed) worstUsed = clamped;
+  }
+  if (worstUsed === null) return null;
+  return Math.round(Math.max(0, 100 - worstUsed) * 100) / 100;
+}
+
+function findBestAvailableAccountIndex(providers) {
+  if (!Array.isArray(providers) || providers.length < 2) return -1;
+  const candidates = [];
+  for (let index = 0; index < providers.length; index += 1) {
+    const remaining = limitAccountRemainingPercent(providers[index]);
+    if (remaining !== null) {
+      candidates.push({ index, remaining });
+    }
+  }
+  if (candidates.length < 2) return -1;
+  let best = candidates[0];
+  let lowest = candidates[0];
+  for (const candidate of candidates) {
+    if (candidate.remaining > best.remaining) best = candidate;
+    if (candidate.remaining < lowest.remaining) lowest = candidate;
+  }
+  if (!(best.remaining > 0)) return -1;
+  if (lowest.remaining < 50 || best.remaining > lowest.remaining) {
+    return best.index;
+  }
+  return -1;
+}
+
+function annotateBestAvailableAccount(groupNode, providers) {
+  if (!groupNode) return;
+  const bestIndex = findBestAvailableAccountIndex(providers);
+  if (bestIndex < 0) return;
+  const rows = groupNode.querySelectorAll('.limit-account-list > .limit-account-row');
+  const targetRow = rows[bestIndex];
+  const nameNode = targetRow?.querySelector('.limit-head .limit-name');
+  if (!nameNode) return;
+  const badge = document.createElement('span');
+  badge.className = 'limit-best-account-badge';
+  badge.textContent = t('limits.bestAvailable');
+  nameNode.append(badge);
+}
+
 function renderLimits() {
   if (!els.limitsPanel) return;
   const holdLimitDetailTooltipRender = limitDetailTooltipShouldHoldRender();
@@ -4531,6 +4634,7 @@ function renderLimits() {
     // renders this loop's output without being told any of it.
     if (Array.isArray(visibleProviders) && visibleProviders.length > 1) {
       nodes.push(renderLimitProviderGroup(id, label, visibleProviders, color));
+      annotateBestAvailableAccount(nodes[nodes.length - 1], visibleProviders);
       continue;
     }
     const provider = Array.isArray(visibleProviders) ? visibleProviders[0] : visibleProviders;
@@ -8030,12 +8134,29 @@ function hubDraftHasChanges() {
   return Object.keys(draft).some((field) => draft[field] !== saved[field]);
 }
 
+function syncHubWebDashboardButton() {
+  if (!els.openHubWebDashboardButton) return;
+  const raw = String(state.settings?.hubUrl || '').trim();
+  let valid = false;
+  if (raw) {
+    try {
+      const parsed = new URL(raw);
+      valid = parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch (_) {
+      valid = false;
+    }
+  }
+  els.openHubWebDashboardButton.disabled = !valid;
+}
+
 function syncHubSaveButton() {
-  if (!els.saveSettingsButton) return;
-  const busy = hubSaveBusy;
-  els.saveSettingsButton.disabled = busy || !hubDraftHasChanges();
-  if (busy) els.saveSettingsButton.setAttribute('aria-busy', 'true');
-  else els.saveSettingsButton.removeAttribute('aria-busy');
+  if (els.saveSettingsButton) {
+    const busy = hubSaveBusy;
+    els.saveSettingsButton.disabled = busy || !hubDraftHasChanges();
+    if (busy) els.saveSettingsButton.setAttribute('aria-busy', 'true');
+    else els.saveSettingsButton.removeAttribute('aria-busy');
+  }
+  syncHubWebDashboardButton();
 }
 
 function reconcileHubDraftsAfterSave(submitted, submittedRevisions) {
@@ -11549,6 +11670,405 @@ els.exportNowButton?.addEventListener('click', async () => {
   } finally {
     els.exportNowButton.disabled = false;
   }
+});
+
+function escapeCsvCell(value) {
+  const str = String(value === null || value === undefined ? '' : value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function formatIsoDateStamp(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function buildUsageExportCsv(stats) {
+  const rows = [['period', 'category', 'name', 'tokens', 'cost_usd']];
+  const periods = stats?.periods || {};
+  for (const periodKey of ['today', 'month', 'allTime']) {
+    const period = periods[periodKey] || {};
+    const totalTokens = Math.round(Number(period.totalTokens) || 0);
+    const totalCost = Number(period.costUsd ?? period.totalCost ?? 0) || 0;
+    rows.push([periodKey, 'summary', 'total', totalTokens, totalCost.toFixed(4)]);
+
+    const clientTokens = period.clients && typeof period.clients === 'object' ? period.clients : {};
+    const clientCosts = period.clientCosts && typeof period.clientCosts === 'object' ? period.clientCosts : {};
+    const toolEntries = [...new Set([...Object.keys(clientTokens), ...Object.keys(clientCosts)])]
+      .map((id) => ({
+        name: clientLabels[id] || id,
+        tokens: Math.round(Number(clientTokens[id]) || 0),
+        cost: Number(clientCosts[id]) || 0
+      }))
+      .filter((entry) => entry.tokens > 0 || entry.cost > 0)
+      .sort((a, b) => (b.tokens !== a.tokens ? b.tokens - a.tokens : a.name.localeCompare(b.name)));
+    for (const entry of toolEntries) {
+      rows.push([periodKey, 'tool', entry.name, entry.tokens, entry.cost.toFixed(4)]);
+    }
+
+    const modelTokens = period.models && typeof period.models === 'object' ? period.models : {};
+    const modelCosts = period.modelCosts && typeof period.modelCosts === 'object' ? period.modelCosts : {};
+    const modelEntries = [...new Set([...Object.keys(modelTokens), ...Object.keys(modelCosts)])]
+      .map((name) => ({
+        name,
+        tokens: Math.round(Number(modelTokens[name]) || 0),
+        cost: Number(modelCosts[name]) || 0
+      }))
+      .filter((entry) => entry.tokens > 0 || entry.cost > 0)
+      .sort((a, b) => (b.tokens !== a.tokens ? b.tokens - a.tokens : a.name.localeCompare(b.name)));
+    for (const entry of modelEntries) {
+      rows.push([periodKey, 'model', entry.name, entry.tokens, entry.cost.toFixed(4)]);
+    }
+  }
+  return rows.map((row) => row.map(escapeCsvCell).join(',')).join('\r\n');
+}
+
+function drawRoundedRectPath(ctx, x, y, width, height, radius) {
+  const r = Math.min(radius, width / 2, height / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + width, y, x + width, y + height, r);
+  ctx.arcTo(x + width, y + height, x, y + height, r);
+  ctx.arcTo(x, y + height, x, y, r);
+  ctx.arcTo(x, y, x + width, y, r);
+  ctx.closePath();
+}
+
+function truncateCanvasText(ctx, text, maxWidth) {
+  const raw = String(text || '');
+  if (ctx.measureText(raw).width <= maxWidth) return raw;
+  const ellipsis = '…';
+  let end = raw.length;
+  while (end > 1 && ctx.measureText(`${raw.slice(0, end)}${ellipsis}`).width > maxWidth) {
+    end -= 1;
+  }
+  return `${raw.slice(0, end)}${ellipsis}`;
+}
+
+function collectTopCardBreakdown(period, tokensKey, costsKey, labelFn, limit = 4) {
+  const tokenMap = period?.[tokensKey] && typeof period[tokensKey] === 'object' ? period[tokensKey] : {};
+  const costMap = period?.[costsKey] && typeof period[costsKey] === 'object' ? period[costsKey] : {};
+  return [...new Set([...Object.keys(tokenMap), ...Object.keys(costMap)])]
+    .map((key) => ({
+      id: key,
+      label: labelFn ? labelFn(key) : key,
+      tokens: Math.round(Number(tokenMap[key]) || 0),
+      cost: Number(costMap[key]) || 0
+    }))
+    .filter((item) => item.tokens > 0 || item.cost > 0)
+    .sort((a, b) => (b.tokens !== a.tokens ? b.tokens - a.tokens : b.cost - a.cost))
+    .slice(0, limit);
+}
+
+function renderUsageCardDataUrl(stats) {
+  const width = 1200;
+  const height = 630;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+
+  // Studio Graphite architectural backdrop
+  const bgGrad = ctx.createLinearGradient(0, 0, width, height);
+  bgGrad.addColorStop(0, '#121316');
+  bgGrad.addColorStop(0.55, '#17181c');
+  bgGrad.addColorStop(1, '#111214');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle top ember accent bar
+  const accentGrad = ctx.createLinearGradient(0, 0, width, 0);
+  accentGrad.addColorStop(0, '#e07a5f');
+  accentGrad.addColorStop(0.55, '#e69254');
+  accentGrad.addColorStop(1, '#4cc38a');
+  ctx.fillStyle = accentGrad;
+  ctx.fillRect(0, 0, width, 4);
+
+  // Outer card frame
+  drawRoundedRectPath(ctx, 28, 28, width - 56, height - 56, 20);
+  ctx.fillStyle = 'rgba(25, 25, 28, 0.94)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(237, 237, 237, 0.09)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Brand mark (QuotaPulse ring + pulse)
+  ctx.save();
+  ctx.translate(64, 62);
+  ctx.strokeStyle = '#ededed';
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.arc(20, 20, 16, Math.PI * 0.24, Math.PI * 1.76, false);
+  ctx.stroke();
+  ctx.strokeStyle = '#e07a5f';
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.moveTo(7, 20);
+  ctx.lineTo(13, 20);
+  ctx.lineTo(17, 10);
+  ctx.lineTo(22, 30);
+  ctx.lineTo(26, 20);
+  ctx.lineTo(35, 20);
+  ctx.stroke();
+  ctx.restore();
+
+  const uiFont = '"Segoe UI", Inter, -apple-system, BlinkMacSystemFont, sans-serif';
+  const monoFont = '"JetBrains Mono", "Cascadia Mono", Consolas, monospace';
+
+  ctx.fillStyle = '#ededed';
+  ctx.font = `700 28px ${uiFont}`;
+  ctx.fillText('QuotaPulse', 116, 84);
+  ctx.fillStyle = '#8a8a90';
+  ctx.font = `500 14px ${uiFont}`;
+  ctx.fillText(t('settings.export.cardTitle'), 116, 107);
+
+  // Date pill on top right
+  const dateText = new Intl.DateTimeFormat(currentLocale(), {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric'
+  }).format(new Date());
+  ctx.font = `500 14px ${monoFont}`;
+  const dateMetrics = ctx.measureText(dateText);
+  const pillWidth = Math.max(120, dateMetrics.width + 32);
+  const pillX = width - 64 - pillWidth;
+  drawRoundedRectPath(ctx, pillX, 64, pillWidth, 34, 999);
+  ctx.fillStyle = 'rgba(237, 237, 237, 0.05)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(237, 237, 237, 0.12)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = '#d4d4d8';
+  ctx.fillText(dateText, pillX + (pillWidth - dateMetrics.width) / 2, 86);
+
+  // KPI cards: Today, Month, All Time
+  const periods = stats?.periods || {};
+  const kpis = [
+    { key: 'today', label: 'TODAY', period: periods.today || {}, accent: '#e07a5f' },
+    { key: 'month', label: 'THIS MONTH', period: periods.month || {}, accent: '#6aa9d9' },
+    { key: 'allTime', label: 'ALL TIME', period: periods.allTime || {}, accent: '#4cc38a' }
+  ];
+  const cardGap = 18;
+  const kpiWidth = (width - 128 - cardGap * 2) / 3;
+  const kpiY = 132;
+  const kpiHeight = 132;
+
+  kpis.forEach((item, index) => {
+    const x = 64 + index * (kpiWidth + cardGap);
+    drawRoundedRectPath(ctx, x, kpiY, kpiWidth, kpiHeight, 14);
+    ctx.fillStyle = '#121316';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(237, 237, 237, 0.085)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Small status accent indicator
+    drawRoundedRectPath(ctx, x + 20, kpiY + 20, 8, 8, 4);
+    ctx.fillStyle = item.accent;
+    ctx.fill();
+
+    ctx.fillStyle = '#8a8a90';
+    ctx.font = `600 12px ${monoFont}`;
+    ctx.fillText(item.label, x + 36, kpiY + 28);
+
+    const tokens = Math.round(Number(item.period.totalTokens) || 0);
+    const cost = Number(item.period.costUsd ?? item.period.totalCost ?? 0) || 0;
+
+    ctx.fillStyle = '#ededed';
+    ctx.font = `700 36px ${monoFont}`;
+    ctx.fillText(truncateCanvasText(ctx, formatCompact(tokens), kpiWidth - 40), x + 20, kpiY + 78);
+
+    ctx.fillStyle = item.accent;
+    ctx.font = `600 18px ${monoFont}`;
+    ctx.fillText(formatCost(cost), x + 20, kpiY + 110);
+  });
+
+  // Bottom 2-column breakdown panels (Top 4 Tools, Top 4 Models)
+  const sourcePeriod = (Number(periods.month?.totalTokens) || 0) > 0
+    ? periods.month
+    : ((Number(periods.allTime?.totalTokens) || 0) > 0 ? periods.allTime : (periods.today || {}));
+  const topTools = collectTopCardBreakdown(sourcePeriod, 'clients', 'clientCosts', (id) => clientLabels[id] || id, 4);
+  const topModels = collectTopCardBreakdown(sourcePeriod, 'models', 'modelCosts', (name) => name, 4);
+
+  const panelY = 286;
+  const panelHeight = 270;
+  const panelWidth = (width - 128 - 20) / 2;
+  const barPalette = ['#e07a5f', '#4cc38a', '#6aa9d9', '#e5b84b'];
+
+  const drawBreakdownPanel = (x, title, items) => {
+    drawRoundedRectPath(ctx, x, panelY, panelWidth, panelHeight, 14);
+    ctx.fillStyle = '#121316';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(237, 237, 237, 0.085)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = '#a1a1a6';
+    ctx.font = `600 13px ${monoFont}`;
+    ctx.fillText(title, x + 22, panelY + 32);
+
+    if (items.length === 0) {
+      ctx.fillStyle = '#6f6f76';
+      ctx.font = `500 14px ${uiFont}`;
+      ctx.fillText('No usage recorded yet', x + 22, panelY + 78);
+      return;
+    }
+
+    const maxTokens = Math.max(1, ...items.map((entry) => entry.tokens));
+    const innerWidth = panelWidth - 44;
+    items.forEach((entry, idx) => {
+      const rowY = panelY + 56 + idx * 50;
+      const rightText = `${formatCompact(entry.tokens)} · ${formatCost(entry.cost)}`;
+      ctx.font = `500 13px ${monoFont}`;
+      const rightWidth = ctx.measureText(rightText).width;
+
+      ctx.fillStyle = '#ededed';
+      ctx.font = `600 14px ${uiFont}`;
+      const nameText = truncateCanvasText(ctx, entry.label, Math.max(80, innerWidth - rightWidth - 16));
+      ctx.fillText(nameText, x + 22, rowY + 14);
+
+      ctx.fillStyle = '#a1a1a6';
+      ctx.font = `500 13px ${monoFont}`;
+      ctx.fillText(rightText, x + 22 + innerWidth - rightWidth, rowY + 14);
+
+      // Recessed track + proportional fill bar
+      const trackY = rowY + 24;
+      drawRoundedRectPath(ctx, x + 22, trackY, innerWidth, 8, 4);
+      ctx.fillStyle = 'rgba(237, 237, 237, 0.07)';
+      ctx.fill();
+
+      const ratio = Math.max(0.04, Math.min(1, entry.tokens / maxTokens));
+      drawRoundedRectPath(ctx, x + 22, trackY, innerWidth * ratio, 8, 4);
+      ctx.fillStyle = barPalette[idx % barPalette.length];
+      ctx.fill();
+    });
+  };
+
+  drawBreakdownPanel(64, 'TOP TOOLS', topTools);
+  drawBreakdownPanel(64 + panelWidth + 20, 'TOP MODELS', topModels);
+
+  // Subtle footer strip
+  ctx.fillStyle = '#71717a';
+  ctx.font = `500 12px ${monoFont}`;
+  ctx.fillText('QuotaPulse · AI Token & Quota Telemetry', 64, height - 42);
+
+  return canvas.toDataURL('image/png');
+}
+
+function closeUsageCardModal() {
+  if (!els.usageCardModal) return;
+  els.usageCardModal.classList.add('hidden');
+  setNotificationTestOutput(els.usageCardModalStatus, '');
+}
+
+function openUsageCardModal() {
+  if (!els.usageCardModal || !els.usageCardPreviewImage) return;
+  const dataUrl = renderUsageCardDataUrl(state.stats);
+  if (!dataUrl) return;
+  activeUsageCardDataUrl = dataUrl;
+  els.usageCardPreviewImage.src = dataUrl;
+  setNotificationTestOutput(els.usageCardModalStatus, '');
+  els.usageCardModal.classList.remove('hidden');
+}
+
+els.exportUsageCsvButton?.addEventListener('click', async () => {
+  const btn = els.exportUsageCsvButton;
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  setNotificationTestOutput(els.exportUsageStatus, '');
+  try {
+    const csvText = buildUsageExportCsv(state.stats);
+    const filename = `quotapulse-usage-${formatIsoDateStamp()}.csv`;
+    const result = await window.tokenMonitor.exportUsageCsv?.(csvText, filename);
+    if (result?.ok) {
+      setNotificationTestOutput(els.exportUsageStatus, t('settings.export.csvSaved'), 'ok');
+    } else if (result && !result.canceled) {
+      setNotificationTestOutput(
+        els.exportUsageStatus,
+        t('settings.export.csvFailed', { error: result.error || t('settings.common.error') }),
+        'error'
+      );
+    }
+  } catch (error) {
+    setNotificationTestOutput(
+      els.exportUsageStatus,
+      t('settings.export.csvFailed', { error: error?.message || t('settings.common.error') }),
+      'error'
+    );
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+els.shareUsageCardButton?.addEventListener('click', () => {
+  openUsageCardModal();
+});
+
+els.usageCardCloseButton?.addEventListener('click', closeUsageCardModal);
+els.usageCardCloseIconButton?.addEventListener('click', closeUsageCardModal);
+els.usageCardModal?.querySelector('[data-usage-card-close]')?.addEventListener('click', closeUsageCardModal);
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && els.usageCardModal && !els.usageCardModal.classList.contains('hidden')) {
+    event.preventDefault();
+    closeUsageCardModal();
+  }
+});
+
+els.usageCardCopyButton?.addEventListener('click', async () => {
+  const btn = els.usageCardCopyButton;
+  if (!btn || btn.disabled || !activeUsageCardDataUrl) return;
+  btn.disabled = true;
+  try {
+    const result = await window.tokenMonitor.copyUsageCardPng?.(activeUsageCardDataUrl);
+    if (result?.ok) {
+      setNotificationTestOutput(els.usageCardModalStatus, t('settings.export.cardCopied'), 'ok');
+    } else {
+      setNotificationTestOutput(els.usageCardModalStatus, result?.error || t('settings.common.error'), 'error');
+    }
+  } catch (error) {
+    setNotificationTestOutput(els.usageCardModalStatus, error?.message || t('settings.common.error'), 'error');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+els.usageCardSaveButton?.addEventListener('click', async () => {
+  const btn = els.usageCardSaveButton;
+  if (!btn || btn.disabled || !activeUsageCardDataUrl) return;
+  btn.disabled = true;
+  try {
+    const filename = `quotapulse-usage-card-${formatIsoDateStamp()}.png`;
+    const result = await window.tokenMonitor.saveUsageCardPng?.(activeUsageCardDataUrl, filename);
+    if (result?.ok) {
+      setNotificationTestOutput(els.usageCardModalStatus, t('settings.export.cardSaved'), 'ok');
+    } else if (result && !result.canceled) {
+      setNotificationTestOutput(els.usageCardModalStatus, result.error || t('settings.common.error'), 'error');
+    }
+  } catch (error) {
+    setNotificationTestOutput(els.usageCardModalStatus, error?.message || t('settings.common.error'), 'error');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+els.openHubWebDashboardButton?.addEventListener('click', async () => {
+  const raw = String(state.settings?.hubUrl || els.hubUrlInput?.value || '').trim();
+  if (!raw) return;
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch (_) {
+    return;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
+  await window.tokenMonitor.openExternal?.(`${parsed.origin}/`);
 });
 els.resetClientDisplayOrderButton?.addEventListener('click', resetClientDisplayOrder);
 els.showAllClientsButton?.addEventListener('click', showAllClients);
@@ -16697,7 +17217,26 @@ function notificationSharedConfigSignature(cfg) {
     },
     telegram: {
       chatIds: telegramChatIds,
-      disableNotification: Boolean(cfg.telegram?.disableNotification)
+      disableNotification: Boolean(cfg.telegram?.disableNotification),
+      commandsEnabled: Boolean(cfg.telegram?.commandsEnabled)
+    },
+    quietHours: {
+      enabled: Boolean(cfg.quietHours?.enabled),
+      start: String(cfg.quietHours?.start || '01:00').trim() || '01:00',
+      end: String(cfg.quietHours?.end || '07:00').trim() || '07:00',
+      mode: cfg.quietHours?.mode === 'suppress' ? 'suppress' : 'silent'
+    },
+    budget: {
+      enabled: Boolean(cfg.budget?.enabled),
+      dailyUsd: Number(cfg.budget?.dailyUsd) || 0,
+      monthlyUsd: Number(cfg.budget?.monthlyUsd) || 0,
+      warningPercent: Number(cfg.budget?.warningPercent) || 80
+    },
+    digest: {
+      enabled: Boolean(cfg.digest?.enabled),
+      frequency: cfg.digest?.frequency === 'weekly' ? 'weekly' : 'daily',
+      hour: Number.isFinite(Number(cfg.digest?.hour)) ? Number(cfg.digest.hour) : 23,
+      dayOfWeek: Number.isFinite(Number(cfg.digest?.dayOfWeek)) ? Number(cfg.digest.dayOfWeek) : 5
     },
     webhook: {
       url: String(cfg.webhook?.url || '').trim(),
@@ -16711,6 +17250,10 @@ function syncNotificationVisibility() {
   const thresholdOn = Boolean(els.notificationsNotifyOnThresholdInput?.checked);
   const preResetOn = Boolean(els.notificationsNotifyOnPreResetInput?.checked);
   const burnRateOn = Boolean(els.notificationsNotifyOnBurnRateInput?.checked);
+  const quietHoursOn = Boolean(els.notificationsQuietHoursEnabledInput?.checked);
+  const budgetOn = Boolean(els.notificationsBudgetEnabledInput?.checked);
+  const digestOn = Boolean(els.notificationsDigestEnabledInput?.checked);
+  const digestWeekly = els.notificationsDigestFrequencyInput?.value === 'weekly';
   const emailOn = Boolean(els.notificationsEmailEnabledInput?.checked);
   const telegramOn = Boolean(els.notificationsTelegramEnabledInput?.checked);
   const webhookOn = Boolean(els.notificationsWebhookEnabledInput?.checked);
@@ -16719,6 +17262,10 @@ function syncNotificationVisibility() {
   els.notificationsThresholdFields?.classList.toggle('hidden', !thresholdOn);
   els.notificationsPreResetFields?.classList.toggle('hidden', !preResetOn);
   els.notificationsBurnRateFields?.classList.toggle('hidden', !burnRateOn);
+  els.notificationsQuietHoursFields?.classList.toggle('hidden', !quietHoursOn);
+  els.notificationsBudgetFields?.classList.toggle('hidden', !budgetOn);
+  els.notificationsDigestFields?.classList.toggle('hidden', !digestOn);
+  els.notificationsDigestDayRow?.classList.toggle('hidden', !digestWeekly);
   els.notificationsEmailFields?.classList.toggle('hidden', !emailOn);
   els.notificationsSmtpFields?.classList.toggle('hidden', transport !== 'smtp');
   els.notificationsEmailApiFields?.classList.toggle('hidden', transport !== 'api');
@@ -16812,8 +17359,137 @@ function updateNotificationDynamicCopy() {
     const currentSelection = els.notificationsTimeZoneInput.value;
     populateNotificationTimeZoneOptions(currentSelection);
   }
+  if (state.notificationsHistoryLoaded) {
+    renderNotificationHistory(state.notificationsHistory);
+  }
   renderNotificationPreview();
   renderSettingsSummaries();
+}
+
+function historyDotColor(item) {
+  if (item?.colorKey && NOTIFICATION_PREVIEW_COLORS[item.colorKey]) {
+    return NOTIFICATION_PREVIEW_COLORS[item.colorKey].hex;
+  }
+  const severity = String(item?.severity || '').toLowerCase();
+  if (severity === 'exhausted') return NOTIFICATION_PREVIEW_COLORS.red.hex;
+  if (severity === 'warning') return NOTIFICATION_PREVIEW_COLORS.yellow.hex;
+  if (severity === 'info') return NOTIFICATION_PREVIEW_COLORS.blue.hex;
+  return NOTIFICATION_PREVIEW_COLORS.green.hex;
+}
+
+function renderNotificationHistory(entries = [], { loading = false } = {}) {
+  const container = els.notificationsHistoryList;
+  if (!container) return;
+  container.replaceChildren();
+  if (loading) {
+    const note = document.createElement('p');
+    note.className = 'settings-note notifications-history-empty';
+    note.textContent = t('settings.notifications.historyLoading');
+    container.appendChild(note);
+    return;
+  }
+  const items = Array.isArray(entries) ? entries : [];
+  if (items.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'settings-note notifications-history-empty';
+    empty.textContent = t('settings.notifications.historyEmpty');
+    container.appendChild(empty);
+    return;
+  }
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const row = document.createElement('div');
+    row.className = 'notifications-history-item';
+
+    const dot = document.createElement('span');
+    dot.className = 'notifications-history-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    dot.style.background = historyDotColor(item);
+
+    const body = document.createElement('div');
+    body.className = 'notifications-history-body';
+
+    const top = document.createElement('div');
+    top.className = 'notifications-history-top';
+
+    const title = document.createElement('span');
+    title.className = 'notifications-history-title';
+    title.textContent = String(item.title || item.providerLabel || item.event || 'Alert');
+    title.title = title.textContent;
+    top.appendChild(title);
+
+    const parsedTs = Date.parse(String(item.timestamp || ''));
+    if (Number.isFinite(parsedTs)) {
+      const time = document.createElement('span');
+      time.className = 'notifications-history-time';
+      time.textContent = formatAgo(Math.max(0, Date.now() - parsedTs));
+      try {
+        time.title = new Date(parsedTs).toLocaleString();
+      } catch (_) {}
+      top.appendChild(time);
+    }
+    body.appendChild(top);
+
+    const summaryParts = [];
+    const acct = String(item.accountDisplay || '').trim();
+    const summaryText = String(item.summary || '').trim();
+    if (acct && !title.textContent.includes(acct) && !summaryText.includes(acct)) {
+      summaryParts.push(acct);
+    }
+    if (summaryText) summaryParts.push(summaryText);
+    if (summaryParts.length > 0) {
+      const summary = document.createElement('div');
+      summary.className = 'notifications-history-summary';
+      summary.textContent = summaryParts.join(' · ');
+      body.appendChild(summary);
+    }
+
+    const channelEntries = item.channels && typeof item.channels === 'object'
+      ? Object.entries(item.channels)
+      : [];
+    if (channelEntries.length > 0) {
+      const channelsWrap = document.createElement('div');
+      channelsWrap.className = 'notifications-history-channels';
+      for (const [channelName, channelResult] of channelEntries) {
+        const pill = document.createElement('span');
+        const skipped = Boolean(channelResult?.skipped || channelResult?.suppressed);
+        const ok = Boolean(channelResult?.ok);
+        pill.className = `notifications-history-channel ${skipped ? '' : (ok ? 'is-ok' : 'is-error')}`.trim();
+        const glyph = skipped ? '·' : (ok ? '✓' : '✕');
+        pill.textContent = `${channelName} ${glyph}`;
+        if (channelResult?.error) pill.title = String(channelResult.error);
+        channelsWrap.appendChild(pill);
+      }
+      body.appendChild(channelsWrap);
+    }
+
+    row.append(dot, body);
+    container.appendChild(row);
+  }
+}
+
+async function loadNotificationHistory({ showLoading = false } = {}) {
+  if (!window.tokenMonitor?.notifications?.getHistory || !els.notificationsHistoryList) return null;
+  const seq = ++notificationHistoryLoadSeq;
+  if (showLoading || !state.notificationsHistoryLoaded) {
+    renderNotificationHistory([], { loading: true });
+  }
+  try {
+    const res = await window.tokenMonitor.notifications.getHistory();
+    if (seq !== notificationHistoryLoadSeq) return null;
+    const history = Array.isArray(res?.history)
+      ? res.history
+      : (Array.isArray(res) ? res : []);
+    state.notificationsHistory = history;
+    state.notificationsHistoryLoaded = true;
+    renderNotificationHistory(history);
+    return history;
+  } catch (_) {
+    if (seq === notificationHistoryLoadSeq) {
+      renderNotificationHistory(state.notificationsHistory || []);
+    }
+    return null;
+  }
 }
 
 function renderNotificationMutedProviders(mutedProviders = []) {
@@ -16889,6 +17565,42 @@ function hydrateNotificationForm(cfg) {
   if (els.notificationsBurnRateLeadMinutesInput) {
     els.notificationsBurnRateLeadMinutesInput.value = String(cfg.burnRateLeadMinutes ?? 60);
   }
+  if (els.notificationsQuietHoursEnabledInput) {
+    els.notificationsQuietHoursEnabledInput.checked = Boolean(cfg.quietHours?.enabled);
+  }
+  if (els.notificationsQuietHoursStartInput) {
+    els.notificationsQuietHoursStartInput.value = cfg.quietHours?.start || '01:00';
+  }
+  if (els.notificationsQuietHoursEndInput) {
+    els.notificationsQuietHoursEndInput.value = cfg.quietHours?.end || '07:00';
+  }
+  if (els.notificationsQuietHoursModeInput) {
+    els.notificationsQuietHoursModeInput.value = cfg.quietHours?.mode === 'suppress' ? 'suppress' : 'silent';
+  }
+  if (els.notificationsBudgetEnabledInput) {
+    els.notificationsBudgetEnabledInput.checked = Boolean(cfg.budget?.enabled);
+  }
+  if (els.notificationsBudgetDailyUsdInput) {
+    els.notificationsBudgetDailyUsdInput.value = String(cfg.budget?.dailyUsd ?? 0);
+  }
+  if (els.notificationsBudgetMonthlyUsdInput) {
+    els.notificationsBudgetMonthlyUsdInput.value = String(cfg.budget?.monthlyUsd ?? 0);
+  }
+  if (els.notificationsBudgetWarningPercentInput) {
+    els.notificationsBudgetWarningPercentInput.value = String(cfg.budget?.warningPercent ?? 80);
+  }
+  if (els.notificationsDigestEnabledInput) {
+    els.notificationsDigestEnabledInput.checked = Boolean(cfg.digest?.enabled);
+  }
+  if (els.notificationsDigestFrequencyInput) {
+    els.notificationsDigestFrequencyInput.value = cfg.digest?.frequency === 'weekly' ? 'weekly' : 'daily';
+  }
+  if (els.notificationsDigestHourInput) {
+    els.notificationsDigestHourInput.value = String(cfg.digest?.hour ?? 23);
+  }
+  if (els.notificationsDigestDayInput) {
+    els.notificationsDigestDayInput.value = String(cfg.digest?.dayOfWeek ?? 5);
+  }
   els.notificationsDesktopEnabledInput.checked = cfg.desktopEnabled !== false;
   els.notificationsEmailEnabledInput.checked = Boolean(cfg.emailEnabled);
   const transport = cfg.emailTransport === 'api' ? 'api' : 'smtp';
@@ -16917,6 +17629,9 @@ function hydrateNotificationForm(cfg) {
   els.notificationsTelegramBotTokenInput.value = '';
   els.notificationsTelegramChatIdsInput.value = Array.isArray(cfg.telegram?.chatIds) ? cfg.telegram.chatIds.join('\n') : '';
   els.notificationsTelegramSilentInput.checked = Boolean(cfg.telegram?.disableNotification);
+  if (els.notificationsTelegramCommandsEnabledInput) {
+    els.notificationsTelegramCommandsEnabledInput.checked = Boolean(cfg.telegram?.commandsEnabled);
+  }
 
   els.notificationsWebhookEnabledInput.checked = Boolean(cfg.webhookEnabled);
   els.notificationsWebhookUrlInput.value = cfg.webhook?.url || '';
@@ -16981,7 +17696,30 @@ function readNotificationFormPayload() {
     },
     telegram: {
       chatIds: String(els.notificationsTelegramChatIdsInput?.value || ''),
-      disableNotification: Boolean(els.notificationsTelegramSilentInput?.checked)
+      disableNotification: Boolean(els.notificationsTelegramSilentInput?.checked),
+      commandsEnabled: Boolean(els.notificationsTelegramCommandsEnabledInput?.checked)
+    },
+    quietHours: {
+      enabled: Boolean(els.notificationsQuietHoursEnabledInput?.checked),
+      start: String(els.notificationsQuietHoursStartInput?.value || '01:00').trim() || '01:00',
+      end: String(els.notificationsQuietHoursEndInput?.value || '07:00').trim() || '07:00',
+      mode: els.notificationsQuietHoursModeInput?.value === 'suppress' ? 'suppress' : 'silent'
+    },
+    budget: {
+      enabled: Boolean(els.notificationsBudgetEnabledInput?.checked),
+      dailyUsd: Number(els.notificationsBudgetDailyUsdInput?.value) || 0,
+      monthlyUsd: Number(els.notificationsBudgetMonthlyUsdInput?.value) || 0,
+      warningPercent: Number(els.notificationsBudgetWarningPercentInput?.value) || 80
+    },
+    digest: {
+      enabled: Boolean(els.notificationsDigestEnabledInput?.checked),
+      frequency: els.notificationsDigestFrequencyInput?.value === 'weekly' ? 'weekly' : 'daily',
+      hour: Number.isFinite(Number(els.notificationsDigestHourInput?.value))
+        ? Number(els.notificationsDigestHourInput.value)
+        : 23,
+      dayOfWeek: Number.isFinite(Number(els.notificationsDigestDayInput?.value))
+        ? Number(els.notificationsDigestDayInput.value)
+        : 5
     },
     webhook: {
       url: String(els.notificationsWebhookUrlInput?.value || '').trim(),
@@ -17193,6 +17931,18 @@ function setupNotificationSettingsUI() {
     els.notificationsPreResetMinRemainingInput,
     els.notificationsNotifyOnBurnRateInput,
     els.notificationsBurnRateLeadMinutesInput,
+    els.notificationsQuietHoursEnabledInput,
+    els.notificationsQuietHoursStartInput,
+    els.notificationsQuietHoursEndInput,
+    els.notificationsQuietHoursModeInput,
+    els.notificationsBudgetEnabledInput,
+    els.notificationsBudgetDailyUsdInput,
+    els.notificationsBudgetMonthlyUsdInput,
+    els.notificationsBudgetWarningPercentInput,
+    els.notificationsDigestEnabledInput,
+    els.notificationsDigestFrequencyInput,
+    els.notificationsDigestHourInput,
+    els.notificationsDigestDayInput,
     els.notificationsDesktopEnabledInput,
     els.notificationsEmailEnabledInput,
     els.notificationsEmailTransportInput,
@@ -17211,6 +17961,7 @@ function setupNotificationSettingsUI() {
     els.notificationsTelegramEnabledInput,
     els.notificationsTelegramChatIdsInput,
     els.notificationsTelegramSilentInput,
+    els.notificationsTelegramCommandsEnabledInput,
     els.notificationsWebhookEnabledInput,
     els.notificationsWebhookUrlInput,
     els.notificationsWebhookTimeoutInput,
@@ -17272,6 +18023,78 @@ function setupNotificationSettingsUI() {
 
   els.notificationsReloadButton?.addEventListener('click', () => {
     void loadNotificationConfig({ force: true });
+    void loadNotificationHistory({ showLoading: true });
+  });
+
+  els.notificationsHistoryRefreshButton?.addEventListener('click', () => {
+    void loadNotificationHistory({ showLoading: true });
+  });
+
+  els.notificationsDigestSendNowButton?.addEventListener('click', async () => {
+    const btn = els.notificationsDigestSendNowButton;
+    if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = t('settings.notifications.digestSending');
+    setNotificationTestOutput(els.notificationsDigestStatus, '');
+    try {
+      if (state.notificationsDirty) {
+        const saved = await saveNotificationSettings({ silentSuccess: true });
+        if (!saved) return;
+      }
+      const res = await window.tokenMonitor.notifications.sendDigestNow?.();
+      if (res?.ok) {
+        setNotificationTestOutput(els.notificationsDigestStatus, t('settings.notifications.digestSent'), 'ok');
+      } else {
+        setNotificationTestOutput(
+          els.notificationsDigestStatus,
+          t('settings.notifications.digestFailed', { error: res?.error || t('settings.common.error') }),
+          'error'
+        );
+      }
+      void loadNotificationHistory();
+    } catch (error) {
+      setNotificationTestOutput(
+        els.notificationsDigestStatus,
+        t('settings.notifications.digestFailed', { error: error?.message || t('settings.common.error') }),
+        'error'
+      );
+    } finally {
+      btn.disabled = false;
+      btn.textContent = t('settings.notifications.digestSendNow');
+    }
+  });
+
+  els.notificationsTelegramSetupWebhookButton?.addEventListener('click', async () => {
+    const btn = els.notificationsTelegramSetupWebhookButton;
+    if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = t('settings.notifications.telegramSetupBusy');
+    setNotificationTestOutput(els.notificationsTelegramWebhookStatus, '');
+    try {
+      if (state.notificationsDirty) {
+        const saved = await saveNotificationSettings({ silentSuccess: true });
+        if (!saved) return;
+      }
+      const res = await window.tokenMonitor.notifications.setupTelegramWebhook?.();
+      if (res?.ok) {
+        setNotificationTestOutput(els.notificationsTelegramWebhookStatus, t('settings.notifications.telegramSetupOk'), 'ok');
+      } else {
+        setNotificationTestOutput(
+          els.notificationsTelegramWebhookStatus,
+          t('settings.notifications.telegramSetupFailed', { error: res?.error || t('settings.common.error') }),
+          'error'
+        );
+      }
+    } catch (error) {
+      setNotificationTestOutput(
+        els.notificationsTelegramWebhookStatus,
+        t('settings.notifications.telegramSetupFailed', { error: error?.message || t('settings.common.error') }),
+        'error'
+      );
+    } finally {
+      btn.disabled = false;
+      btn.textContent = t('settings.notifications.telegramSetupWebhook');
+    }
   });
 
   els.notificationsSaveButton?.addEventListener('click', () => {
@@ -17294,6 +18117,7 @@ function setupNotificationSettingsUI() {
           'error'
         );
       }
+      void loadNotificationHistory();
     } catch (error) {
       setNotificationTestOutput(
         els.notificationsDesktopStatus,
@@ -17331,6 +18155,7 @@ function setupNotificationSettingsUI() {
         lines.push(...res.diagnostics);
       }
       setNotificationTestOutput(els.notificationsEmailDiagnostics, lines.join('\n'), res?.ok ? 'ok' : 'error');
+      void loadNotificationHistory();
     } catch (error) {
       setNotificationTestOutput(
         els.notificationsEmailDiagnostics,
@@ -17371,6 +18196,7 @@ function setupNotificationSettingsUI() {
         lines.push(...res.diagnostics);
       }
       setNotificationTestOutput(els.notificationsTelegramDiagnostics, lines.join('\n'), res?.ok ? 'ok' : 'error');
+      void loadNotificationHistory();
     } catch (error) {
       setNotificationTestOutput(
         els.notificationsTelegramDiagnostics,
@@ -17407,6 +18233,7 @@ function setupNotificationSettingsUI() {
       }
       if (res?.snippet) lines.push(res.snippet);
       setNotificationTestOutput(els.notificationsWebhookDiagnostics, lines.join('\n'), res?.ok ? 'ok' : 'error');
+      void loadNotificationHistory();
     } catch (error) {
       setNotificationTestOutput(
         els.notificationsWebhookDiagnostics,
@@ -17423,6 +18250,7 @@ function setupNotificationSettingsUI() {
 
   populateNotificationTimeZoneOptions('');
   renderNotificationMutedProviders([]);
+  renderNotificationHistory([]);
   syncNotificationVisibility();
 }
 

@@ -7,6 +7,10 @@
 // retry backoff on 429/5xx/network errors, and circuit breaker.
 
 const { normalizeNotificationConfig, validateWebhookUrl } = require('./config');
+const {
+  formatDiscordWebhookPayload,
+  formatSlackWebhookPayload
+} = require('./payload');
 
 const BREAKER_FAILURE_THRESHOLD = 3;
 const BREAKER_COOLDOWN_MS = 5 * 60 * 1000;
@@ -34,6 +38,56 @@ function extractWebhookConfig(config) {
   };
 }
 
+function detectWebhookPlatform(url) {
+  if (typeof url !== 'string' || !url.trim()) return 'generic';
+  let parsed;
+  try {
+    parsed = new URL(url.trim());
+  } catch (_) {
+    return 'generic';
+  }
+  const host = parsed.hostname.toLowerCase();
+  const pathname = parsed.pathname.toLowerCase();
+  if (
+    (host === 'discord.com'
+      || host === 'discordapp.com'
+      || host === 'canary.discord.com'
+      || host === 'ptb.discord.com')
+    && pathname.startsWith('/api/webhooks/')
+  ) {
+    return 'discord';
+  }
+  if (
+    (host === 'hooks.slack.com' || host === 'hooks.slack-gov.com')
+    && pathname.startsWith('/services/')
+  ) {
+    return 'slack';
+  }
+  return 'generic';
+}
+
+function isCanonicalQuotaPulsePayload(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
+  if (typeof payload.event !== 'string' || !payload.event.trim()) return false;
+  if (typeof payload.title !== 'string' && typeof payload.message !== 'string') return false;
+  if (
+    Object.hasOwn(payload, 'embeds')
+    || Object.hasOwn(payload, 'attachments')
+    || Object.hasOwn(payload, 'blocks')
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function adaptWebhookPayload(url, payload) {
+  if (!isCanonicalQuotaPulsePayload(payload)) return payload;
+  const platform = detectWebhookPlatform(url);
+  if (platform === 'discord') return formatDiscordWebhookPayload(payload);
+  if (platform === 'slack') return formatSlackWebhookPayload(payload);
+  return payload;
+}
+
 function buildRequestHeaders(rawHeaders, bearerToken) {
   const headers = {};
   const hasBearer = Boolean(bearerToken);
@@ -51,7 +105,7 @@ function buildRequestHeaders(rawHeaders, bearerToken) {
     }
   }
   headers['Content-Type'] = 'application/json';
-  headers['User-Agent'] = 'Token-Monitor';
+  headers['User-Agent'] = 'QuotaPulse';
   if (hasBearer) {
     headers.Authorization = `Bearer ${bearerToken}`;
   }
@@ -102,7 +156,8 @@ function createWebhookSender(config, options = {}) {
     }
 
     const headers = buildRequestHeaders(cfg.rawHeaders ?? cfg.headers, rawBearer);
-    const body = JSON.stringify(payload === undefined ? {} : payload);
+    const wirePayload = adaptWebhookPayload(validation.url, payload === undefined ? {} : payload);
+    const body = JSON.stringify(wirePayload);
     const deadline = now() + timeoutMs;
 
     let lastStatus = 0;
@@ -235,5 +290,6 @@ module.exports = {
   BREAKER_COOLDOWN_MS,
   BREAKER_FAILURE_THRESHOLD,
   RETRY_BACKOFF_MS,
-  createWebhookSender
+  createWebhookSender,
+  detectWebhookPlatform
 };
