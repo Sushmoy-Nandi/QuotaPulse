@@ -11,6 +11,7 @@ const fontSettingsApi = window.TokenMonitorFontSettings;
 const statsRenderSchedulerApi = window.TokenMonitorStatsRenderScheduler;
 const reducedMotionMedia = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 const glassRenderingApi = window.TokenMonitorGlassRendering;
+const rotationPlannerApi = window.QuotaPulseRotationPlanner;
 
 // Canonical brand colours, captured before any override (clientColors is shared
 // by reference and mutated in place to apply vendor overrides).
@@ -34,7 +35,9 @@ const els = {
   tooltip: document.getElementById('dashTooltip'),
   stackBtns: Array.from(document.querySelectorAll('[data-control="stack"] .seg-btn')),
   modeBtns: Array.from(document.querySelectorAll('[data-control="mode"] .seg-btn')),
-  heatmapMetricBtns: Array.from(document.querySelectorAll('[data-control="heatmapMetric"] .seg-btn'))
+  heatmapMetricBtns: Array.from(document.querySelectorAll('[data-control="heatmapMetric"] .seg-btn')),
+  rotationHoursBtns: Array.from(document.querySelectorAll('[data-control="rotationHours"] .seg-btn')),
+  rotationIntensityBtns: Array.from(document.querySelectorAll('[data-control="rotationIntensity"] .seg-btn'))
 };
 
 const RANGES = ['7', '30', '90', '365', 'all'];
@@ -42,7 +45,7 @@ const state = {
   tab: 'activity', range: '30', stackBy: 'client', mode: 'bars', flat: false, isLight: false,
   locale: 'en', currency: 'USD', compactTokenUnits: 'western', history: null, stats: null, chartModel: null,
   chartKind: 'bars', motion: 'none', reduceMotion: 'system',
-  heatmapMetric: 'cost'
+  heatmapMetric: 'cost', rotationHours: 12, rotationIntensity: 'balanced'
 };
 let nativeMaterialState = glassRenderingApi?.normalizeNativeMaterialState?.() || { type: 'transparent', reducedTransparency: false, highContrast: false };
 let nativeMaterialRevision = 0;
@@ -545,8 +548,89 @@ function renderActivity() {
   });
   balanceStatCards();
   renderBreakdown();
+  renderRotationPlanner();
   renderResetTimeline();
   renderWeeklyInsights();
+}
+
+function renderRotationPlanner() {
+  const body = document.getElementById('dashRotationBody');
+  const statusEl = document.getElementById('dashRotationStatus');
+  if (!body || !rotationPlannerApi) return;
+
+  const tz = state.settings?.notifications?.timeZone || '';
+  const plan = rotationPlannerApi.buildRotationPlan(state.stats?.limits, {
+    nowMs: Date.now(),
+    horizonHours: state.rotationHours,
+    intensity: state.rotationIntensity,
+    timeZone: tz
+  });
+
+  if (statusEl) {
+    statusEl.className = 'dash-rot-badge';
+    if (plan.accountCount === 0 || plan.segments.length === 0) {
+      statusEl.textContent = '';
+    } else if (plan.zeroDowntime) {
+      statusEl.classList.add('is-zero');
+      statusEl.textContent = `${t('dashboard.rotation.zeroDowntime')} · 100%`;
+    } else {
+      statusEl.classList.add('is-gap');
+      statusEl.textContent = t('dashboard.rotation.coverage').replace('{pct}', String(Math.round(plan.coveragePercent)));
+    }
+  }
+
+  if (plan.accountCount === 0 || plan.segments.length === 0) {
+    body.innerHTML = `<div class="dash-insight-empty">${escapeHtml(t('dashboard.rotation.empty'))}</div>`;
+    return;
+  }
+
+  const barHtml = plan.segments.map((seg) => {
+    const isGap = seg.kind === 'gap';
+    const label = isGap ? t('dashboard.rotation.gap') : seg.shortLabel;
+    const tip = isGap
+      ? `${seg.timeRange} · ${t('dashboard.rotation.gap')} (${formatTimelineEta(seg.durationMinutes * 60_000)})`
+      : `${seg.timeRange} · ${seg.displayLabel}${seg.accountDisplay && seg.accountDisplay !== 'Default' ? ` (${seg.accountDisplay})` : ''} · ${Math.round(seg.startRemainingPct)}% → ${Math.round(seg.endRemainingPct)}%`;
+    const style = isGap
+      ? `flex-basis:${seg.widthPercent}%;flex-grow:${Math.max(1, seg.durationMinutes)};`
+      : `flex-basis:${seg.widthPercent}%;flex-grow:${Math.max(1, seg.durationMinutes)};background:${escapeHtml(seg.color)};`;
+    const showLabel = seg.widthPercent >= 11;
+    return `<div class="dash-rot-seg${isGap ? ' is-gap' : ''}" style="${style}" title="${escapeHtml(tip)}">${showLabel ? escapeHtml(label) : ''}</div>`;
+  }).join('');
+
+  const tickCount = 4;
+  const ticks = [];
+  for (let i = 0; i <= tickCount; i += 1) {
+    const ts = plan.startMs + ((plan.endMs - plan.startMs) * (i / tickCount));
+    ticks.push(`<span>${escapeHtml(rotationPlannerApi.formatClockTime(ts, tz))}</span>`);
+  }
+
+  const flowHtml = plan.segments.slice(0, 8).map((seg, idx) => {
+    const isGap = seg.kind === 'gap';
+    const isNow = idx === 0 && !isGap;
+    const acctText = !isGap && seg.accountDisplay && seg.accountDisplay !== 'Default'
+      ? `<span class="dash-rot-acct" title="${escapeHtml(seg.accountDisplay)}">${escapeHtml(seg.accountDisplay)}</span>`
+      : '';
+    const dotStyle = isGap ? 'background:var(--muted);opacity:0.45;' : `background:${escapeHtml(seg.color)};`;
+    const chip = `<div class="dash-rot-chip${isNow ? ' is-now' : ''}${isGap ? ' is-gap' : ''}">
+      <span class="dash-rot-dot" style="${dotStyle}"></span>
+      <span class="dash-rot-time">${escapeHtml(seg.timeRange)}</span>
+      <span class="dash-rot-label">${escapeHtml(isGap ? t('dashboard.rotation.gap') : seg.shortLabel)}</span>
+      ${acctText}
+    </div>`;
+    return idx > 0 ? `<span class="dash-rot-arrow" aria-hidden="true">→</span>${chip}` : chip;
+  }).join('');
+
+  const leftSummary = plan.nowAccount
+    ? `${t('dashboard.rotation.now')}: ${plan.nowAccount.displayLabel}${plan.nowAccount.accountDisplay && plan.nowAccount.accountDisplay !== 'Default' ? ` (${plan.nowAccount.accountDisplay})` : ''}`
+    : t('dashboard.rotation.gap');
+  const rightSummary = plan.nextSwitch
+    ? `${t('dashboard.rotation.nextSwitch')}: ${plan.nextSwitch.toShortLabel} · ${plan.nextSwitch.atClock} (${formatTimelineEta(plan.nextSwitch.inMinutes * 60_000)})`
+    : `${plan.accountCount} ${plan.accountCount === 1 ? 'account' : 'accounts'}`;
+
+  body.innerHTML = `<div class="dash-rot-bar" role="img" aria-label="${escapeHtml(t('dashboard.rotation.title'))}">${barHtml}</div>
+    <div class="dash-rot-axis">${ticks.join('')}</div>
+    <div class="dash-rot-flow">${flowHtml}</div>
+    <div class="dash-rot-summary"><span>${escapeHtml(leftSummary)}</span><span>${escapeHtml(rightSummary)}</span></div>`;
 }
 
 function formatTimelineEta(msDiff) {
@@ -963,10 +1047,35 @@ window.tokenMonitor.onStatsPush?.((nextStats) => {
   if (!nextStats) return;
   state.stats = nextStats;
   if (!document.hidden && state.tab === 'activity') {
+    renderRotationPlanner();
     renderResetTimeline();
     renderWeeklyInsights();
   }
 });
+
+els.rotationHoursBtns.forEach((b) => b.addEventListener('click', () => {
+  const next = Number(b.dataset.val);
+  if (!Number.isFinite(next) || state.rotationHours === next) return;
+  state.rotationHours = next;
+  els.rotationHoursBtns.forEach((x) => {
+    const active = x === b;
+    x.classList.toggle('active', active);
+    x.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  renderRotationPlanner();
+}));
+
+els.rotationIntensityBtns.forEach((b) => b.addEventListener('click', () => {
+  const next = String(b.dataset.val || 'balanced');
+  if (state.rotationIntensity === next) return;
+  state.rotationIntensity = next;
+  els.rotationIntensityBtns.forEach((x) => {
+    const active = x === b;
+    x.classList.toggle('active', active);
+    x.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  renderRotationPlanner();
+}));
 
 els.tabs.forEach((tab) => tab.addEventListener('click', () => {
   if (state.tab === tab.dataset.tab) return;

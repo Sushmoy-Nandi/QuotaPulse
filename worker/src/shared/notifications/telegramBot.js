@@ -10,6 +10,7 @@
 const { LIMIT_PROVIDER_LABELS } = require('../limits/providers');
 const {
   buildDigestReport,
+  buildRotationPlan,
   findBestAccountPerProvider
 } = require('./advisors');
 const {
@@ -43,6 +44,7 @@ const TELEGRAM_BOT_COMMANDS = Object.freeze([
   Object.freeze({ command: 'status', description: 'Live AI quota status across providers' }),
   Object.freeze({ command: 'today', description: "Today's token usage and spend" }),
   Object.freeze({ command: 'next', description: 'Upcoming quota reset countdowns' }),
+  Object.freeze({ command: 'plan', description: 'Zero-downtime account rotation shift map' }),
   Object.freeze({ command: 'mute', description: 'Temporarily mute a provider (e.g. /mute claude 2h)' }),
   Object.freeze({ command: 'unmute', description: 'Unmute a provider or all providers' }),
   Object.freeze({ command: 'help', description: 'Show available QuotaPulse commands' })
@@ -61,6 +63,7 @@ const BOT_BUTTON_LABELS = Object.freeze({
     status: '📊 Status',
     today: '🪙 Today',
     next: '⏳ Next Resets',
+    plan: '🗓 Shift Plan',
     refresh: '🔄 Refresh',
     mute2h: '🔇 Mute 2h',
     unmuteAll: '🔔 Unmute All',
@@ -71,6 +74,7 @@ const BOT_BUTTON_LABELS = Object.freeze({
     status: '📊 স্ট্যাটাস',
     today: '🪙 আজকের খরচ',
     next: '⏳ পরবর্তী রিসেট',
+    plan: '🗓 শিফট ম্যাপ',
     refresh: '🔄 রিফ্রেশ',
     mute2h: '🔇 ২ ঘণ্টা মিউট',
     unmuteAll: '🔔 সব আনমিউট',
@@ -81,6 +85,7 @@ const BOT_BUTTON_LABELS = Object.freeze({
     status: '📊 額度狀態',
     today: '🪙 今日用量',
     next: '⏳ 重置倒數',
+    plan: '🗓 輪換排程',
     refresh: '🔄 重新整理',
     mute2h: '🔇 靜音 2h',
     unmuteAll: '🔔 取消全部靜音',
@@ -91,6 +96,7 @@ const BOT_BUTTON_LABELS = Object.freeze({
     status: '📊 额度状态',
     today: '🪙 今日用量',
     next: '⏳ 重置倒计时',
+    plan: '🗓 轮换排程',
     refresh: '🔄 刷新',
     mute2h: '🔇 静音 2h',
     unmuteAll: '🔔 取消全部静音',
@@ -101,6 +107,7 @@ const BOT_BUTTON_LABELS = Object.freeze({
     status: '📊 ステータス',
     today: '🪙 本日の利用',
     next: '⏳ 次回リセット',
+    plan: '🗓 シフト表',
     refresh: '🔄 更新',
     mute2h: '🔇 2時間ミュート',
     unmuteAll: '🔔 ミュート解除',
@@ -111,6 +118,7 @@ const BOT_BUTTON_LABELS = Object.freeze({
     status: '📊 상태',
     today: '🪙 오늘 사용량',
     next: '⏳ 다음 초기화',
+    plan: '🗓 시프트 맵',
     refresh: '🔄 새로고침',
     mute2h: '🔇 2시간 음소거',
     unmuteAll: '🔔 모두 해제',
@@ -164,7 +172,7 @@ function buildAlertInlineKeyboard(event, { locale = 'en' } = {}) {
 
 function buildReplyInlineKeyboard(command, locale = 'en', { hasMutes = false } = {}) {
   const labels = buttonLabelsFor(locale);
-  const refreshCmd = (command === 'today' || command === 'next' || command === 'status')
+  const refreshCmd = (command === 'today' || command === 'next' || command === 'status' || command === 'plan')
     ? command
     : 'status';
   const rows = [
@@ -174,7 +182,8 @@ function buildReplyInlineKeyboard(command, locale = 'en', { hasMutes = false } =
     ],
     [
       { text: labels.today, callback_data: 'cmd:today' },
-      { text: labels.next, callback_data: 'cmd:next' }
+      { text: labels.next, callback_data: 'cmd:next' },
+      { text: labels.plan, callback_data: 'cmd:plan' }
     ]
   ];
   if (hasMutes) {
@@ -189,6 +198,7 @@ function commandTextFromCallbackData(rawData) {
   if (data === 'cmd:status') return '/status';
   if (data === 'cmd:today') return '/today';
   if (data === 'cmd:next') return '/next';
+  if (data === 'cmd:plan') return '/plan';
   if (data === 'cmd:help') return '/help';
   if (data === 'unmute:all') return '/unmute all';
   const muteMatch = /^mute:([a-z0-9._-]{1,40})(?::(\d{1,3}[mhd]))?$/i.exec(data);
@@ -530,6 +540,76 @@ function formatNextReply(limits, config, msg, nowMs) {
   };
 }
 
+function formatPlanReply(limits, config, msg, nowMs, args = []) {
+  let horizonHours = 12;
+  let intensity = 'balanced';
+  for (const rawArg of args) {
+    const token = cleanText(rawArg).toLowerCase();
+    const hMatch = /^(\d{1,2})h?$/.exec(token);
+    if (hMatch) {
+      const h = Number(hMatch[1]);
+      if (h >= 2 && h <= 24) horizonHours = h;
+      continue;
+    }
+    if (token === 'light' || token === 'balanced' || token === 'heavy') {
+      intensity = token;
+    }
+  }
+
+  const plan = buildRotationPlan(limits, {
+    nowMs,
+    horizonHours,
+    intensity,
+    timeZone: config.timeZone
+  });
+
+  if (plan.accountCount === 0 || plan.segments.length === 0) {
+    return {
+      html: `🗓 <b>${escapeHtml(msg.botPlanTitle)}</b>\n<i>${escapeHtml(msg.botPlanEmpty)}</i>`,
+      text: `${msg.botPlanTitle}\n${msg.botPlanEmpty}`
+    };
+  }
+
+  const statusLine = plan.zeroDowntime
+    ? `🟢 ${msg.botPlanZeroDowntime}`
+    : `🟡 ${Math.round(plan.coveragePercent)}% covered (${formatDurationMinutes(plan.totalGapMinutes)} gap)`;
+
+  const htmlLines = [
+    `🗓 <b>${escapeHtml(msg.botPlanTitle)} (${horizonHours}h)</b>`,
+    escapeHtml(statusLine),
+    '━━━━━━━━━━━━━━━━━━'
+  ];
+  const textLines = [
+    `${msg.botPlanTitle} (${horizonHours}h)`,
+    statusLine,
+    '━━━━━━━━━━━━━━━━━━'
+  ];
+
+  const flowParts = [];
+  for (const seg of plan.segments.slice(0, 10)) {
+    if (seg.kind === 'gap') {
+      const dur = formatDurationMinutes(seg.durationMinutes);
+      htmlLines.push(`⏸ <code>${escapeHtml(seg.timeRange)}</code> → <i>${escapeHtml(msg.botPlanGap)}</i> (${escapeHtml(dur)})`);
+      textLines.push(`${seg.timeRange} -> ${msg.botPlanGap} (${dur})`);
+      flowParts.push(`${seg.timeRange} ${msg.botPlanGap}`);
+    } else {
+      const acctSuffix = seg.accountDisplay && seg.accountDisplay !== 'Default'
+        ? ` (${seg.accountDisplay})`
+        : '';
+      htmlLines.push(
+        `▸ <code>${escapeHtml(seg.timeRange)}</code> → <b>${escapeHtml(seg.shortLabel)}</b>${escapeHtml(acctSuffix)}`
+      );
+      textLines.push(`${seg.timeRange} -> ${seg.shortLabel}${acctSuffix}`);
+      flowParts.push(`${seg.timeRange} ${seg.shortLabel}`);
+    }
+  }
+
+  return {
+    html: htmlLines.join('\n'),
+    text: textLines.join('\n')
+  };
+}
+
 function handleTelegramWebhookUpdate(update, {
   stats = null,
   limits = null,
@@ -598,6 +678,11 @@ function handleTelegramWebhookUpdate(update, {
     replyHtml = out.html;
     replyText = out.text;
     callbackToast = msg.botNextTitle;
+  } else if (command === 'plan' || command === 'shift') {
+    const out = formatPlanReply(effectiveLimits, normalizedConfig, msg, safeNowMs, args);
+    replyHtml = out.html;
+    replyText = out.text;
+    callbackToast = msg.botPlanTitle;
   } else if (command === 'mute') {
     const providerId = resolveProviderId(args[0]);
     const duration = parseMuteDuration(args[1]);

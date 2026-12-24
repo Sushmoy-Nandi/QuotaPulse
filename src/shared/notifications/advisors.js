@@ -7,6 +7,12 @@
 
 const { LIMIT_PROVIDER_LABELS } = require('../limits/providers');
 const {
+  ROTATION_INTENSITIES,
+  buildRotationPlan,
+  formatClockTime,
+  formatShiftRange
+} = require('../rotationPlanner');
+const {
   DEFAULT_BUDGET_CONFIG,
   DEFAULT_DIGEST_CONFIG,
   DEFAULT_QUIET_HOURS
@@ -1046,14 +1052,18 @@ function buildWeeklyCodingInsights(stats, history, options = {}) {
 module.exports = {
   DEFAULT_MAX_HISTORY_ENTRIES,
   MAX_BUDGET_NOTIFIED_CYCLES,
+  ROTATION_INTENSITIES,
   appendAlertHistory,
   buildDigestReport,
   buildResetTimeline,
+  buildRotationPlan,
   buildWeeklyCodingInsights,
   currentDigestKey,
   evaluateBudgetAlerts,
   findBestAccountPerProvider,
   findBestAlternateAccount,
+  formatClockTime,
+  formatShiftRange,
   isWithinQuietHours,
   nextDigestTimeMs
 };

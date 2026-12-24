@@ -81,6 +81,27 @@
         <div id="dashHeatmap" class="dash-heatmap-wrap"></div>
       </div>
       <div id="dashBreakdown" class="dash-breakdown"></div>
+      <div id="dashRotationPanel" class="dash-insight-panel dash-rotation-panel">
+        <div class="dash-insight-head dash-rot-head">
+          <div class="dash-rot-title-wrap">
+            <div class="dash-breakdown-title" data-i18n="dashboard.rotation.title">Zero-Downtime Rotation Planner</div>
+            <span id="dashRotationStatus" class="dash-rot-badge"></span>
+          </div>
+          <div class="dash-rot-controls">
+            <div class="seg seg--sm" data-control="rotationHours">
+              <button type="button" class="seg-btn" data-val="8" aria-pressed="false">8h</button>
+              <button type="button" class="seg-btn active" data-val="12" aria-pressed="true">12h</button>
+              <button type="button" class="seg-btn" data-val="24" aria-pressed="false">24h</button>
+            </div>
+            <div class="seg seg--sm" data-control="rotationIntensity">
+              <button type="button" class="seg-btn" data-val="light" aria-pressed="false" data-i18n="dashboard.rotation.light">Light</button>
+              <button type="button" class="seg-btn active" data-val="balanced" aria-pressed="true" data-i18n="dashboard.rotation.balanced">Balanced</button>
+              <button type="button" class="seg-btn" data-val="heavy" aria-pressed="false" data-i18n="dashboard.rotation.heavy">Heavy</button>
+            </div>
+          </div>
+        </div>
+        <div id="dashRotationBody" class="dash-rot-body"></div>
+      </div>
       <div id="dashInsightsGrid" class="dash-insights-grid">
         <div class="dash-insight-panel">
           <div class="dash-insight-head">
@@ -114,6 +135,7 @@
     <script src="../motionPreference.js"></script>
     <script src="statsRenderScheduler.js"></script>
     <script src="glassRendering.js"></script>
+    <script src="../../shared/rotationPlanner.js"></script>
     <script src="dashboard.js"></script>
   </body>
 </html>

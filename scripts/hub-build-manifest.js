@@ -28,6 +28,7 @@ const WORKER_SHARED_MODULES = Object.freeze([
   'clientHealth.js',
   'hubProtocol.js',
   'hubBuildIdentity.js',
+  'rotationPlanner.js',
   'hub/mobileDashboard.js',
   'notifications/config.js',
   'notifications/visuals.js',

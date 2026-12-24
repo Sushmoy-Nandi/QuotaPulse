@@ -14,6 +14,8 @@
 // when GET /api/health reports secretRequired: false), and all dynamic values
 // are inserted via DOM nodes + textContent (zero innerHTML).
 
+const { createRotationPlannerApi } = require('../rotationPlanner');
+
 const DEFAULT_TITLE = 'QuotaPulse';
 const DEFAULT_ASSET_BASE_URL = 'https://raw.githubusercontent.com/Sushmoy-Nandi/QuotaPulse/main/assets';
 const DEFAULT_ICON_URL = `${DEFAULT_ASSET_BASE_URL}/notification-icons/quotapulse.png`;
@@ -1107,6 +1109,110 @@ button, input {
   color: var(--text-muted);
 }
 
+.rot-bar {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  height: 28px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  gap: 2px;
+  padding: 2px;
+}
+
+.rot-seg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 5px;
+  border-radius: 6px;
+  color: #141312;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rot-seg.gap {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.05),
+    rgba(255, 255, 255, 0.05) 5px,
+    transparent 5px,
+    transparent 10px
+  );
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.rot-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.rot-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.rot-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.rot-chip.now { border-color: var(--accent-border); }
+.rot-chip.gap { border-style: dashed; color: var(--text-muted); }
+
+.rot-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.rot-time { color: var(--text-muted); font-size: 11px; }
+.rot-name { font-weight: 600; }
+.rot-arrow { color: var(--text-muted); font-size: 11px; }
+
+.rot-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.rot-status-pill {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.rot-status-pill.ok { color: var(--green-text); border-color: rgba(34, 197, 94, 0.35); }
+.rot-status-pill.warn { color: var(--yellow-text); border-color: rgba(234, 179, 8, 0.35); }
+
 .remote-bar {
   display: flex;
   flex-wrap: wrap;
@@ -1188,6 +1294,7 @@ const DASHBOARD_CLIENT_JS = `(function () {
   const LANG_STORAGE_KEY = 'quotapulse_pwa_lang';
   const REFRESH_INTERVAL_MS = 30000;
   const RESUME_REFRESH_MIN_GAP_MS = 15000;
+  const RotationPlanner = (${createRotationPlannerApi.toString()})();
 
   const I18N = {
     en: {
@@ -1207,6 +1314,13 @@ const DASHBOARD_CLIENT_JS = `(function () {
       noDevicesSynced: 'No devices synced',
       noUpcomingResets: 'No upcoming resets',
       liveQuotas: 'Live AI Quotas',
+      rotationTitle: 'Zero-Downtime Shift Map',
+      rotationZero: 'Zero downtime',
+      rotationCovered: '% covered',
+      rotationEmpty: 'Connect active AI quota accounts to generate a shift map.',
+      rotationNow: 'Now',
+      rotationNext: 'Next switch',
+      rotationGap: 'Cooldown gap',
       resetTimeline: 'Next 24h Reset Timeline',
       weeklyChart: '7-Day Usage & Cost',
       chartCost: 'Cost',
@@ -1262,6 +1376,13 @@ const DASHBOARD_CLIENT_JS = `(function () {
       noDevicesSynced: 'কোনো ডিভাইস সিঙ্ক হয়নি',
       noUpcomingResets: 'আসন্ন কোনো রিসেট নেই',
       liveQuotas: 'লাইভ AI কোটা',
+      rotationTitle: 'জিরো-ডাউনটাইম শিফট ম্যাপ',
+      rotationZero: 'বিরতিহীন শিফট',
+      rotationCovered: '% কভার্ড',
+      rotationEmpty: 'শিফট ম্যাপ দেখতে সক্রিয় AI কোটা অ্যাকাউন্ট সংযুক্ত করুন।',
+      rotationNow: 'এখন',
+      rotationNext: 'পরবর্তী সুইচ',
+      rotationGap: 'কুলডাউন বিরতি',
       resetTimeline: 'আগামী ২৪ ঘণ্টার রিসেট টাইমলাইন',
       weeklyChart: '৭ দিনের ব্যবহার ও খরচ',
       chartCost: 'খরচ',
@@ -1435,6 +1556,7 @@ const DASHBOARD_CLIENT_JS = `(function () {
     mutes: {},
     alerts: [],
     alertsUnsupported: false,
+    rotationHours: 12,
     remoteBusy: false,
     isRefreshing: false,
     lastSuccessAt: 0,
@@ -1477,6 +1599,12 @@ const DASHBOARD_CLIENT_JS = `(function () {
     quotasTitle: document.getElementById('quotas-title'),
     quotasCount: document.getElementById('quotas-count'),
     quotasGrid: document.getElementById('quotas-grid'),
+    rotationTitle: document.getElementById('rotation-title'),
+    rotationStatus: document.getElementById('rotation-status'),
+    rotation8Btn: document.getElementById('rotation-8-btn'),
+    rotation12Btn: document.getElementById('rotation-12-btn'),
+    rotation24Btn: document.getElementById('rotation-24-btn'),
+    rotationBody: document.getElementById('rotation-body'),
     timelineTitle: document.getElementById('timeline-title'),
     timelineCount: document.getElementById('timeline-count'),
     timelineList: document.getElementById('timeline-list'),
@@ -1513,6 +1641,7 @@ const DASHBOARD_CLIENT_JS = `(function () {
     if (el.kpiDevicesLabel) el.kpiDevicesLabel.textContent = tr('kpiDevices');
     if (el.kpiResetLabel) el.kpiResetLabel.textContent = tr('kpiReset');
     if (el.quotasTitle) el.quotasTitle.textContent = tr('liveQuotas');
+    if (el.rotationTitle) el.rotationTitle.textContent = tr('rotationTitle');
     if (el.timelineTitle) el.timelineTitle.textContent = tr('resetTimeline');
     if (el.weeklyTitle) el.weeklyTitle.textContent = tr('weeklyChart');
     if (el.chartCostBtn) el.chartCostBtn.textContent = tr('chartCost');
@@ -2174,6 +2303,87 @@ const DASHBOARD_CLIENT_JS = `(function () {
     el.usageBreakdown.replaceChildren(fragment);
   }
 
+  function renderRotation(stats, nowMs) {
+    if (!el.rotationBody || !RotationPlanner) return;
+    if (el.rotation8Btn) el.rotation8Btn.classList.toggle('active', state.rotationHours === 8);
+    if (el.rotation12Btn) el.rotation12Btn.classList.toggle('active', state.rotationHours === 12);
+    if (el.rotation24Btn) el.rotation24Btn.classList.toggle('active', state.rotationHours === 24);
+    const tz = state.notifDoc && state.notifDoc.config && state.notifDoc.config.timeZone
+      ? String(state.notifDoc.config.timeZone)
+      : '';
+    const plan = RotationPlanner.buildRotationPlan(stats && stats.limits, {
+      nowMs,
+      horizonHours: state.rotationHours,
+      intensity: 'balanced',
+      timeZone: tz
+    });
+    if (el.rotationStatus) {
+      el.rotationStatus.className = 'rot-status-pill tnum';
+      if (!plan || plan.accountCount === 0 || plan.segments.length === 0) {
+        el.rotationStatus.textContent = '';
+      } else if (plan.zeroDowntime) {
+        el.rotationStatus.classList.add('ok');
+        el.rotationStatus.textContent = tr('rotationZero') + ' · 100%';
+      } else {
+        el.rotationStatus.classList.add('warn');
+        el.rotationStatus.textContent = String(Math.round(plan.coveragePercent)) + tr('rotationCovered');
+      }
+    }
+    if (!plan || plan.accountCount === 0 || plan.segments.length === 0) {
+      el.rotationBody.replaceChildren(node('div', 'empty-state', tr('rotationEmpty')));
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    const bar = node('div', 'rot-bar');
+    for (let i = 0; i < plan.segments.length; i += 1) {
+      const seg = plan.segments[i];
+      const isGap = seg.kind === 'gap';
+      const segEl = node('div', isGap ? 'rot-seg gap' : 'rot-seg', seg.widthPercent >= 14 ? (isGap ? tr('rotationGap') : seg.shortLabel) : '');
+      segEl.style.flexBasis = seg.widthPercent + '%';
+      segEl.style.flexGrow = String(Math.max(1, seg.durationMinutes));
+      if (!isGap) segEl.style.background = seg.color;
+      segEl.title = seg.timeRange + ' · ' + (isGap ? tr('rotationGap') : (seg.displayLabel + (seg.accountDisplay && seg.accountDisplay !== 'Default' ? ' (' + seg.accountDisplay + ')' : '')));
+      bar.appendChild(segEl);
+    }
+    frag.appendChild(bar);
+
+    const axis = node('div', 'rot-axis tnum');
+    for (let t = 0; t <= 4; t += 1) {
+      const ts = plan.startMs + ((plan.endMs - plan.startMs) * (t / 4));
+      axis.appendChild(node('span', '', RotationPlanner.formatClockTime(ts, tz)));
+    }
+    frag.appendChild(axis);
+
+    const flow = node('div', 'rot-flow tnum');
+    for (let i = 0; i < Math.min(plan.segments.length, 6); i += 1) {
+      const seg = plan.segments[i];
+      const isGap = seg.kind === 'gap';
+      if (i > 0) flow.appendChild(node('span', 'rot-arrow', '→'));
+      const chip = node('span', 'rot-chip' + (i === 0 && !isGap ? ' now' : '') + (isGap ? ' gap' : ''));
+      const dot = node('span', 'rot-dot');
+      dot.style.background = isGap ? 'var(--text-muted)' : seg.color;
+      chip.appendChild(dot);
+      chip.appendChild(node('span', 'rot-time', seg.timeRange));
+      chip.appendChild(node('span', 'rot-name', isGap ? tr('rotationGap') : seg.shortLabel));
+      flow.appendChild(chip);
+    }
+    frag.appendChild(flow);
+
+    const summary = node('div', 'rot-summary tnum');
+    const leftText = plan.nowAccount
+      ? tr('rotationNow') + ': ' + plan.nowAccount.displayLabel + (plan.nowAccount.accountDisplay && plan.nowAccount.accountDisplay !== 'Default' ? ' (' + plan.nowAccount.accountDisplay + ')' : '')
+      : tr('rotationGap');
+    const rightText = plan.nextSwitch
+      ? tr('rotationNext') + ': ' + plan.nextSwitch.toShortLabel + ' · ' + plan.nextSwitch.atClock
+      : '';
+    summary.appendChild(node('span', '', leftText));
+    if (rightText) summary.appendChild(node('span', '', rightText));
+    frag.appendChild(summary);
+
+    el.rotationBody.replaceChildren(frag);
+  }
+
   function renderTimeline(stats, nowMs) {
     if (!el.timelineList) return;
     const providers = Array.isArray(stats && stats.limits && stats.limits.providers)
@@ -2591,6 +2801,7 @@ const DASHBOARD_CLIENT_JS = `(function () {
 
     renderKpis(stats, nowMs);
     renderQuotas(stats, nowMs);
+    renderRotation(stats, nowMs);
     renderTimeline(stats, nowMs);
     renderWeeklyChart(state.history);
     renderRemoteControls(stats, nowMs);
@@ -2830,6 +3041,27 @@ const DASHBOARD_CLIENT_JS = `(function () {
     });
   }
 
+  if (el.rotation8Btn) {
+    el.rotation8Btn.addEventListener('click', function () {
+      state.rotationHours = 8;
+      if (state.stats) renderRotation(state.stats, Date.now());
+    });
+  }
+
+  if (el.rotation12Btn) {
+    el.rotation12Btn.addEventListener('click', function () {
+      state.rotationHours = 12;
+      if (state.stats) renderRotation(state.stats, Date.now());
+    });
+  }
+
+  if (el.rotation24Btn) {
+    el.rotation24Btn.addEventListener('click', function () {
+      state.rotationHours = 24;
+      if (state.stats) renderRotation(state.stats, Date.now());
+    });
+  }
+
   if (el.chartCostBtn) {
     el.chartCostBtn.addEventListener('click', function () {
       state.chartMetric = 'cost';
@@ -3029,6 +3261,23 @@ function renderMobileDashboardHtml({
           <span id="quotas-count" class="section-meta tnum"></span>
         </div>
         <div id="quotas-grid" class="quotas-grid"></div>
+      </section>
+
+      <section class="section" aria-label="Zero-Downtime Rotation Planner">
+        <div class="section-head">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <h2 id="rotation-title" class="section-title">Zero-Downtime Shift Map</h2>
+            <span id="rotation-status" class="rot-status-pill tnum"></span>
+          </div>
+          <div class="chart-head-actions">
+            <div class="seg-mini">
+              <button id="rotation-8-btn" class="seg-mini-btn" type="button">8h</button>
+              <button id="rotation-12-btn" class="seg-mini-btn active" type="button">12h</button>
+              <button id="rotation-24-btn" class="seg-mini-btn" type="button">24h</button>
+            </div>
+          </div>
+        </div>
+        <div id="rotation-body" class="card"></div>
       </section>
 
       <section class="split-grid" aria-label="Timeline and 7-Day Usage">

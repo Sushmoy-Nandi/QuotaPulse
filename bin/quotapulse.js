@@ -12,6 +12,7 @@ const { LIMIT_PROVIDER_LABELS } = require('../src/shared/limits/providers');
 const {
   buildDigestReport,
   buildResetTimeline,
+  buildRotationPlan,
   findBestAccountPerProvider
 } = require('../src/shared/notifications/advisors');
 const {
@@ -262,21 +263,55 @@ function formatTodayOutput(stats, { timeZone = '', color = true, nowMs = Date.no
   return lines.join('\n');
 }
 
+function formatPlanOutput(stats, { timeZone = '', color = true, nowMs = Date.now(), horizonHours = 12, intensity = 'balanced' } = {}) {
+  const c = makeStyler(color);
+  const plan = buildRotationPlan(stats?.limits, { nowMs, horizonHours, intensity, timeZone });
+  const badge = plan.zeroDowntime
+    ? c.green('Zero downtime · 100% covered')
+    : c.yellow(`${Math.round(plan.coveragePercent)}% covered (${formatDurationMinutes(plan.totalGapMinutes)} gap)`);
+  const lines = [
+    `${c.accent(c.bold(`QuotaPulse — Zero-Downtime Rotation Planner (${plan.horizonHours}h, ${plan.intensity})`))}`,
+    ''
+  ];
+  if (plan.accountCount === 0 || plan.segments.length === 0) {
+    lines.push(c.dim('No active AI quota accounts available to build a shift map.'));
+    return lines.join('\n');
+  }
+  lines.push(`  Status: ${badge}`);
+  const chain = plan.segments
+    .map((s) => `${s.timeRange} ${s.kind === 'gap' ? 'Cooldown' : s.shortLabel}`)
+    .join('  →  ');
+  lines.push(`  Shifts: ${c.bold(chain)}`, '');
+  for (const seg of plan.segments) {
+    if (seg.kind === 'gap') {
+      lines.push(`  ${c.dim(seg.timeRange)}  ${c.yellow('Cooldown gap')} ${c.dim(`(${formatDurationMinutes(seg.durationMinutes)})`)}`);
+    } else {
+      const acct = seg.accountDisplay && seg.accountDisplay !== 'Default' ? ` (${seg.accountDisplay})` : '';
+      const rem = `${Math.round(seg.startRemainingPct)}% → ${Math.round(seg.endRemainingPct)}%`;
+      lines.push(`  ${c.cyan(seg.timeRange)}  ${c.bold(seg.shortLabel)}${c.dim(acct)} · ${c.dim(rem)}`);
+    }
+  }
+  return lines.join('\n');
+}
+
 function helpText() {
   return [
     `QuotaPulse CLI v${appVersion()}`,
     '',
     'Usage:',
-    '  quotapulse [status|today|next] [options]',
+    '  quotapulse [status|today|next|plan] [options]',
     '',
     'Commands:',
     '  status          Live token spend and AI quota bars (default)',
     '  today           Today & monthly spend with top tools and models',
     '  next            Next 24h quota reset countdown timeline',
+    '  plan            Zero-downtime multi-account shift map',
     '',
     'Options:',
     '  --compact       Single-line status-bar output (for tmux / shell prompts)',
     '  --json          Output structured JSON',
+    '  --hours <n>     Shift map horizon in hours for `plan` (default: 12)',
+    '  --intensity <k> Usage pace for `plan`: light, balanced, heavy',
     '  --hub <url>     Hub URL (or set TOKEN_MONITOR_HUB_URL)',
     '  --secret <key>  Hub Shared Secret (or set TOKEN_MONITOR_SECRET)',
     '  --timezone <tz> Override IANA time zone (e.g. Asia/Dhaka)',
@@ -318,12 +353,17 @@ async function runCli(argv = process.argv.slice(2), deps = {}) {
   const nowMs = typeof deps.nowMs === 'number' ? deps.nowMs : Date.now();
   const color = deps.color !== undefined ? Boolean(deps.color) : useColor();
 
+  const planHours = Number.isFinite(Number(args.hours)) && Number(args.hours) > 0 ? Number(args.hours) : 12;
+  const planIntensity = typeof args.intensity === 'string' && args.intensity.trim() ? args.intensity.trim() : 'balanced';
+
   if (args.json) {
-    const payload = cmd === 'next'
-      ? { ok: true, source, timeline: buildResetTimeline(stats.limits, { nowMs, horizonHours: 24, timeZone }) }
-      : (cmd === 'today'
-        ? { ok: true, source, report: buildDigestReport(stats, stats.limits, { frequency: 'daily', nowMs, timeZone }) }
-        : { ok: true, source, today: stats.periods?.today || {}, month: stats.periods?.month || {}, limits: stats.limits || {} });
+    const payload = cmd === 'plan' || cmd === 'shift'
+      ? { ok: true, source, plan: buildRotationPlan(stats.limits, { nowMs, horizonHours: planHours, intensity: planIntensity, timeZone }) }
+      : (cmd === 'next'
+        ? { ok: true, source, timeline: buildResetTimeline(stats.limits, { nowMs, horizonHours: 24, timeZone }) }
+        : (cmd === 'today'
+          ? { ok: true, source, report: buildDigestReport(stats, stats.limits, { frequency: 'daily', nowMs, timeZone }) }
+          : { ok: true, source, today: stats.periods?.today || {}, month: stats.periods?.month || {}, limits: stats.limits || {} }));
     return { code: 0, output: JSON.stringify(payload, null, 2) };
   }
 
@@ -331,6 +371,9 @@ async function runCli(argv = process.argv.slice(2), deps = {}) {
     return { code: 0, output: formatCompactLine(stats, nowMs) };
   }
 
+  if (cmd === 'plan' || cmd === 'shift') {
+    return { code: 0, output: formatPlanOutput(stats, { timeZone, color, nowMs, horizonHours: planHours, intensity: planIntensity }) };
+  }
   if (cmd === 'next') {
     return { code: 0, output: formatNextOutput(stats, { timeZone, color, nowMs }) };
   }
@@ -353,6 +396,7 @@ if (require.main === module) {
 module.exports = {
   formatCompactLine,
   formatNextOutput,
+  formatPlanOutput,
   formatStatusOutput,
   formatTodayOutput,
   helpText,
