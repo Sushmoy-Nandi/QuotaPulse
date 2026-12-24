@@ -1429,6 +1429,7 @@ test('Cline account form keeps sign-in precedence, accessible input, and allowli
       // A fresh vm context has the language builtins but not the runtime's `URL`,
       // which the predicate parses with; without it every URL would look forbidden.
       URL,
+      GITHUB_REPO: 'Sushmoy-Nandi/QuotaPulse',
       settings: {},
       process: { env: {} },
       isAllowedVerificationUrl: () => false,
