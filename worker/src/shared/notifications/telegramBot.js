@@ -573,33 +573,37 @@ function formatPlanReply(limits, config, msg, nowMs, args = []) {
   const statusLine = plan.zeroDowntime
     ? `🟢 ${msg.botPlanZeroDowntime}`
     : `🟡 ${Math.round(plan.coveragePercent)}% covered (${formatDurationMinutes(plan.totalGapMinutes)} gap)`;
+  const headerMeta = plan.timeZoneLabel
+    ? `${horizonHours}h · ${plan.timeZoneLabel}`
+    : `${horizonHours}h`;
 
   const htmlLines = [
-    `🗓 <b>${escapeHtml(msg.botPlanTitle)} (${horizonHours}h)</b>`,
+    `🗓 <b>${escapeHtml(msg.botPlanTitle)} (${escapeHtml(headerMeta)})</b>`,
     escapeHtml(statusLine),
     '━━━━━━━━━━━━━━━━━━'
   ];
   const textLines = [
-    `${msg.botPlanTitle} (${horizonHours}h)`,
+    `${msg.botPlanTitle} (${headerMeta})`,
     statusLine,
     '━━━━━━━━━━━━━━━━━━'
   ];
 
   const flowParts = [];
   for (const seg of plan.segments.slice(0, 10)) {
+    const dur = seg.durationLabel || formatDurationMinutes(seg.durationMinutes);
     if (seg.kind === 'gap') {
-      const dur = formatDurationMinutes(seg.durationMinutes);
-      htmlLines.push(`⏸ <code>${escapeHtml(seg.timeRange)}</code> → <i>${escapeHtml(msg.botPlanGap)}</i> (${escapeHtml(dur)})`);
-      textLines.push(`${seg.timeRange} -> ${msg.botPlanGap} (${dur})`);
+      htmlLines.push(`⏸ <code>${escapeHtml(seg.timeRange)}</code> (${escapeHtml(dur)}) → <i>${escapeHtml(msg.botPlanGap)}</i>`);
+      textLines.push(`${seg.timeRange} (${dur}) -> ${msg.botPlanGap}`);
       flowParts.push(`${seg.timeRange} ${msg.botPlanGap}`);
     } else {
       const acctSuffix = seg.accountDisplay && seg.accountDisplay !== 'Default'
         ? ` (${seg.accountDisplay})`
         : '';
+      const durMeta = seg.resetClock ? `${dur} · ↺ ${seg.resetClock}` : dur;
       htmlLines.push(
-        `▸ <code>${escapeHtml(seg.timeRange)}</code> → <b>${escapeHtml(seg.shortLabel)}</b>${escapeHtml(acctSuffix)}`
+        `▸ <code>${escapeHtml(seg.timeRange)}</code> (${escapeHtml(durMeta)}) → <b>${escapeHtml(seg.shortLabel)}</b>${escapeHtml(acctSuffix)}`
       );
-      textLines.push(`${seg.timeRange} -> ${seg.shortLabel}${acctSuffix}`);
+      textLines.push(`${seg.timeRange} (${durMeta}) -> ${seg.shortLabel}${acctSuffix}`);
       flowParts.push(`${seg.timeRange} ${seg.shortLabel}`);
     }
   }

@@ -305,19 +305,64 @@ function createRotationPlannerApi() {
     return rawAccounts;
   }
 
+  function resolveTimeZoneLabel(epochMs, timeZone = '') {
+    const date = new Date(Number.isFinite(epochMs) ? epochMs : Date.now());
+    const candidate = cleanText(timeZone);
+    let resolvedTz = '';
+    if (candidate && candidate.toLowerCase() !== 'auto') {
+      try {
+        new Intl.DateTimeFormat('en-US', { timeZone: candidate });
+        resolvedTz = candidate;
+      } catch (_) {}
+    }
+    if (!resolvedTz) {
+      try {
+        resolvedTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      } catch (_) {
+        resolvedTz = 'UTC';
+      }
+    }
+    if (resolvedTz.toUpperCase() === 'UTC' || resolvedTz.toUpperCase() === 'ETC/UTC') {
+      return 'UTC';
+    }
+    try {
+      let formatter;
+      try {
+        formatter = new Intl.DateTimeFormat('en-US', { timeZone: resolvedTz, hour: 'numeric', timeZoneName: 'shortOffset' });
+      } catch (_) {
+        formatter = new Intl.DateTimeFormat('en-US', { timeZone: resolvedTz, hour: 'numeric', timeZoneName: 'short' });
+      }
+      const part = formatter.formatToParts(date).find((p) => p.type === 'timeZoneName');
+      const tzName = cleanText(part && part.value);
+      if (tzName === 'GMT+0' || tzName === 'GMT-0' || tzName === 'GMT') return 'UTC';
+      if (tzName) return tzName;
+    } catch (_) {}
+    return resolvedTz;
+  }
+
+  function formatDurationShort(totalMinutes) {
+    const mins = Math.max(1, Math.round(Number(totalMinutes) || 0));
+    if (mins < 60) return `${mins}m`;
+    const hours = Math.floor(mins / 60);
+    const rem = mins % 60;
+    return rem === 0 ? `${hours}h` : `${hours}h ${rem}m`;
+  }
+
   function formatClockTime(epochMs, timeZone = '') {
     if (!Number.isFinite(epochMs)) return '';
     const date = new Date(epochMs);
     const tz = cleanText(timeZone);
     try {
-      const opts = { hour: '2-digit', minute: '2-digit', hour12: false };
+      const opts = { hour: 'numeric', minute: '2-digit', hour12: true };
       if (tz && tz.toLowerCase() !== 'auto') opts.timeZone = tz;
-      const formatted = new Intl.DateTimeFormat('en-GB', opts).format(date);
-      return formatted.replace(/^24:/, '00:');
+      const formatted = new Intl.DateTimeFormat('en-US', opts).format(date);
+      return formatted.replace(/[\u202f\u00a0]+/g, ' ').trim();
     } catch (_) {
-      const hh = String(date.getHours()).padStart(2, '0');
+      const rawH = date.getHours();
+      const hh = (rawH % 12) || 12;
       const mm = String(date.getMinutes()).padStart(2, '0');
-      return `${hh}:${mm}`;
+      const period = rawH >= 12 ? 'PM' : 'AM';
+      return `${hh}:${mm} ${period}`;
     }
   }
 
@@ -335,6 +380,7 @@ function createRotationPlannerApi() {
     const horizonMs = horizonHours * 3_600_000;
     const endMs = nowMs + horizonMs;
     const timeZone = typeof options?.timeZone === 'string' ? options.timeZone : '';
+    const timeZoneLabel = resolveTimeZoneLabel(nowMs, timeZone);
     const intensity = resolveIntensity(options?.intensity, options?.drainRatePerHour);
     const drainRatePerHour = intensity.drainRatePerHour;
 
@@ -344,6 +390,7 @@ function createRotationPlannerApi() {
         horizonHours,
         intensity: intensity.id,
         drainRatePerHour: round2(drainRatePerHour),
+        timeZoneLabel,
         startMs: nowMs,
         endMs,
         accountCount: 0,
@@ -478,7 +525,10 @@ function createRotationPlannerApi() {
       if (prev && prev.kind === 'shift' && prev.accountId === chosen.accountId) {
         prev.endMs = stepEndMs;
         prev.endRemainingPct = chosen.remainingPct;
-        if (hitReset) prev.resetDuringShift = true;
+        if (hitReset) {
+          prev.resetDuringShift = true;
+          if (!prev.resetAtMs) prev.resetAtMs = stepEndMs;
+        }
       } else {
         chosen.usedShifts += 1;
         segments.push({
@@ -496,7 +546,8 @@ function createRotationPlannerApi() {
           color: chosen.color,
           startRemainingPct: startRem,
           endRemainingPct: chosen.remainingPct,
-          resetDuringShift: hitReset
+          resetDuringShift: hitReset,
+          resetAtMs: hitReset ? stepEndMs : null
         });
       }
 
@@ -513,9 +564,13 @@ function createRotationPlannerApi() {
       else totalActiveMs += durMs;
       const startPercent = round2(clamp(((seg.startMs - nowMs) / horizonMs) * 100, 0, 100));
       const widthPercent = round2(clamp((durMs / horizonMs) * 100, 0, 100));
+      const durationMinutes = Math.max(1, Math.round(durMs / 60_000));
+      const midShiftReset = seg.resetAtMs && seg.resetAtMs > seg.startMs && seg.resetAtMs < seg.endMs;
       return {
         ...seg,
-        durationMinutes: Math.max(1, Math.round(durMs / 60_000)),
+        durationMinutes,
+        durationLabel: formatDurationShort(durationMinutes),
+        resetClock: midShiftReset ? formatClockTime(seg.resetAtMs, timeZone) : '',
         startPercent,
         widthPercent,
         timeRange: formatShiftRange(seg.startMs, seg.endMs, timeZone),
@@ -589,6 +644,7 @@ function createRotationPlannerApi() {
       horizonHours,
       intensity: intensity.id,
       drainRatePerHour: round2(drainRatePerHour),
+      timeZoneLabel,
       startMs: nowMs,
       endMs,
       accountCount: accounts.length,
@@ -619,7 +675,9 @@ function createRotationPlannerApi() {
     buildRotationPlan,
     createRotationPlannerApi,
     formatClockTime,
-    formatShiftRange
+    formatDurationShort,
+    formatShiftRange,
+    resolveTimeZoneLabel
   };
 }
 

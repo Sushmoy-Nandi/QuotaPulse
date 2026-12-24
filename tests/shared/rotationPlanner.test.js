@@ -51,15 +51,17 @@ test('buildRotationPlan generates zero-downtime multi-account shift map (AG #1 -
   assert.equal(plan.coveragePercent, 100);
   assert.equal(plan.totalGapMinutes, 0);
   assert.equal(plan.segments.length, 3);
+  assert.equal(plan.timeZoneLabel, 'UTC');
   assert.equal(plan.segments[0].shortLabel, 'AG #1');
-  assert.equal(plan.segments[0].timeRange, '10:00–13:00');
+  assert.equal(plan.segments[0].timeRange, '10:00 AM–1:00 PM');
+  assert.equal(plan.segments[0].durationLabel, '3h');
   assert.equal(plan.segments[1].shortLabel, 'Codex');
-  assert.equal(plan.segments[1].timeRange, '13:00–16:00');
+  assert.equal(plan.segments[1].timeRange, '1:00 PM–4:00 PM');
   assert.equal(plan.segments[2].shortLabel, 'AG #2');
-  assert.equal(plan.segments[2].timeRange, '16:00–18:00');
+  assert.equal(plan.segments[2].timeRange, '4:00 PM–6:00 PM');
   assert.equal(plan.nowAccount.shortLabel, 'AG #1');
   assert.equal(plan.nextSwitch.toShortLabel, 'Codex');
-  assert.equal(plan.nextSwitch.atClock, '13:00');
+  assert.equal(plan.nextSwitch.atClock, '1:00 PM');
   assert.equal(advisors.buildRotationPlan, buildRotationPlan);
 });
 
@@ -108,8 +110,8 @@ test('buildRotationPlan reports exact cooldown gaps and respects exhausted weekl
   assert.ok(gapPlan.totalGapMinutes > 0);
   assert.equal(gapPlan.segments[0].kind, 'shift');
   assert.equal(gapPlan.segments[1].kind, 'gap');
-  assert.equal(gapPlan.segments[2].kind, 'shift', 'resumes cleanly after 14:00 reset');
-  assert.equal(gapPlan.segments[2].startClock, '14:00');
+  assert.equal(gapPlan.segments[2].kind, 'shift', 'resumes cleanly after 2:00 PM reset');
+  assert.equal(gapPlan.segments[2].startClock, '2:00 PM');
 
   // Exhausted weekly window blocks short session until weekly reset
   const weeklyBlocked = {
@@ -128,9 +130,9 @@ test('buildRotationPlan reports exact cooldown gaps and respects exhausted weekl
   };
   const blockedPlan = buildRotationPlan(weeklyBlocked, { nowMs, horizonHours: 8, intensity: 'balanced', timeZone: 'UTC' });
   assert.equal(blockedPlan.segments[0].kind, 'gap');
-  assert.equal(blockedPlan.segments[0].timeRange, '10:00–16:00');
+  assert.equal(blockedPlan.segments[0].timeRange, '10:00 AM–4:00 PM');
   assert.equal(blockedPlan.segments[1].kind, 'shift');
-  assert.equal(blockedPlan.segments[1].startClock, '16:00');
+  assert.equal(blockedPlan.segments[1].startClock, '4:00 PM');
 });
 
 test('Telegram /plan command and cmd:plan callback return localized shift maps', () => {
@@ -161,8 +163,8 @@ test('Telegram /plan command and cmd:plan callback return localized shift maps',
   });
   assert.equal(enRes.handled, true);
   assert.equal(enRes.command, 'plan');
-  assert.match(enRes.replyHtml, /Zero-Downtime Shift Map \(8h\)/);
-  assert.match(enRes.replyHtml, /10:00–13:00/);
+  assert.match(enRes.replyHtml, /Zero-Downtime Shift Map \(8h · UTC\)/);
+  assert.match(enRes.replyHtml, /10:00 AM–1:00 PM<\/code> \(3h\)/);
   assert.match(enRes.replyHtml, /ag1@gmail\.com/);
 
   const bnCb = handleTelegramWebhookUpdate({
@@ -179,8 +181,36 @@ test('Telegram /plan command and cmd:plan callback return localized shift maps',
   });
   assert.equal(bnCb.handled, true);
   assert.equal(bnCb.callbackQueryId, 'cbq-plan');
-  assert.match(bnCb.replyHtml, /জিরো-ডাউনটাইম শিফট ম্যাপ/);
+  assert.match(bnCb.replyHtml, /জিরো-ডাউনটাইম শিফট ম্যাপ \(12h · GMT\+6\)/);
+  assert.match(bnCb.replyHtml, /4:00 PM–7:00 PM<\/code> \(3h\)/);
   assert.match(bnCb.replyHtml, /বিরতিহীন শিফট/);
+
+  // Mid-shift reset annotates reset time cleanly on merged shift
+  const resetNowMs = Date.parse('2026-12-24T14:28:00.000Z'); // 8:28 PM GMT+6
+  const resetLimits = {
+    providers: [
+      {
+        provider: 'codex',
+        status: 'ok',
+        accountEmail: 'me@codex.dev',
+        windows: [{ kind: 'session', label: '5-hour', usedPercent: 20, resetsAt: '2026-12-24T16:47:00.000Z' }]
+      },
+      {
+        provider: 'antigravity',
+        status: 'ok',
+        accountEmail: 'ag1@gmail.com',
+        windows: [{ kind: 'session', label: 'Gemini 5-hour', usedPercent: 0 }]
+      }
+    ]
+  };
+  const resetRes = handleTelegramWebhookUpdate({
+    message: { from: { id: 123456 }, chat: { id: 123456, type: 'private' }, text: '/plan 12h' }
+  }, {
+    limits: resetLimits,
+    config: { language: 'en', timeZone: 'Asia/Dhaka', telegram: { chatIds: ['123456'], commandsEnabled: true } },
+    nowMs: resetNowMs
+  });
+  assert.match(resetRes.replyHtml, /8:28 PM–1:47 AM<\/code> \(5h 19m · ↺ 10:47 PM\)/);
 });
 
 test('quotapulse plan CLI outputs formatted shift map and structured JSON', async () => {
@@ -209,18 +239,18 @@ test('quotapulse plan CLI outputs formatted shift map and structured JSON', asyn
 
   const textRes = await runCli(['plan', '--hours', '8', '--timezone', 'UTC'], { env, fetchImpl, color: false, nowMs });
   assert.equal(textRes.code, 0);
-  assert.match(textRes.output, /Zero-Downtime Rotation Planner \(8h, balanced\)/);
-  assert.match(textRes.output, /10:00–13:00 AG/);
-  assert.match(textRes.output, /13:00–16:00 Codex/);
-  assert.match(textRes.output, /16:00–18:00 AG/);
+  assert.match(textRes.output, /Zero-Downtime Rotation Planner \(8h, balanced, UTC\)/);
+  assert.match(textRes.output, /10:00 AM–1:00 PM AG/);
+  assert.match(textRes.output, /1:00 PM–4:00 PM Codex/);
+  assert.match(textRes.output, /4:00 PM–6:00 PM AG/);
 
   const jsonRes = await runCli(['plan', '--hours', '8', '--json', '--timezone', 'UTC'], { env, fetchImpl, color: false, nowMs });
   assert.equal(jsonRes.code, 0);
   const parsed = JSON.parse(jsonRes.output);
   assert.equal(parsed.ok, true);
   assert.equal(parsed.plan.zeroDowntime, true);
-  assert.equal(formatClockTime(nowMs, 'UTC'), '10:00');
-  assert.equal(formatShiftRange(nowMs, nowMs + 3 * 3_600_000, 'UTC'), '10:00–13:00');
+  assert.equal(formatClockTime(nowMs, 'UTC'), '10:00 AM');
+  assert.equal(formatShiftRange(nowMs, nowMs + 3 * 3_600_000, 'UTC'), '10:00 AM–1:00 PM');
 });
 
 test('Mobile PWA and Desktop renderers wire Zero-Downtime Rotation Planner cleanly', () => {

@@ -269,8 +269,9 @@ function formatPlanOutput(stats, { timeZone = '', color = true, nowMs = Date.now
   const badge = plan.zeroDowntime
     ? c.green('Zero downtime · 100% covered')
     : c.yellow(`${Math.round(plan.coveragePercent)}% covered (${formatDurationMinutes(plan.totalGapMinutes)} gap)`);
+  const tzPart = plan.timeZoneLabel ? `, ${plan.timeZoneLabel}` : '';
   const lines = [
-    `${c.accent(c.bold(`QuotaPulse — Zero-Downtime Rotation Planner (${plan.horizonHours}h, ${plan.intensity})`))}`,
+    `${c.accent(c.bold(`QuotaPulse — Zero-Downtime Rotation Planner (${plan.horizonHours}h, ${plan.intensity}${tzPart})`))}`,
     ''
   ];
   if (plan.accountCount === 0 || plan.segments.length === 0) {
@@ -283,12 +284,14 @@ function formatPlanOutput(stats, { timeZone = '', color = true, nowMs = Date.now
     .join('  →  ');
   lines.push(`  Shifts: ${c.bold(chain)}`, '');
   for (const seg of plan.segments) {
+    const dur = seg.durationLabel || formatDurationMinutes(seg.durationMinutes);
     if (seg.kind === 'gap') {
-      lines.push(`  ${c.dim(seg.timeRange)}  ${c.yellow('Cooldown gap')} ${c.dim(`(${formatDurationMinutes(seg.durationMinutes)})`)}`);
+      lines.push(`  ${c.dim(seg.timeRange)}  ${c.yellow('Cooldown gap')} ${c.dim(`(${dur})`)}`);
     } else {
       const acct = seg.accountDisplay && seg.accountDisplay !== 'Default' ? ` (${seg.accountDisplay})` : '';
+      const durMeta = seg.resetClock ? `${dur} · ↺ ${seg.resetClock}` : dur;
       const rem = `${Math.round(seg.startRemainingPct)}% → ${Math.round(seg.endRemainingPct)}%`;
-      lines.push(`  ${c.cyan(seg.timeRange)}  ${c.bold(seg.shortLabel)}${c.dim(acct)} · ${c.dim(rem)}`);
+      lines.push(`  ${c.cyan(seg.timeRange)} ${c.dim(`(${durMeta})`)}  ${c.bold(seg.shortLabel)}${c.dim(acct)} · ${c.dim(rem)}`);
     }
   }
   return lines.join('\n');
