@@ -1,7 +1,7 @@
 <div align="center">
   <img src=".github/assets/quotapulse-logo.png" alt="QuotaPulse logo" width="112" />
   <h1>QuotaPulse</h1>
-  <p><strong>Live AI token, cost &amp; quota monitor with real-time Telegram, Email, Webhook &amp; Desktop alerts.</strong></p>
+  <p><strong>Live AI token, cost &amp; quota monitor with rich Telegram, Discord, Slack, Email &amp; Desktop alerts, interactive bot commands, and a 24/7 Mobile PWA.</strong></p>
 
   <p>
     <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.65.0"><img src="https://img.shields.io/github/v/release/Sushmoy-Nandi/QuotaPulse?style=flat-square&color=e07a5f" alt="Latest release" /></a>
@@ -12,13 +12,151 @@
     <img src="https://img.shields.io/badge/Linux-AppImage_(x64)-525252?style=flat-square" alt="Linux x64" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-6d48b8?style=flat-square" alt="License: MIT" /></a>
   </p>
+
+  <p>
+    <a href="#setup-with-your-ai-coding-agent">Setup with AI Agent</a> &middot;
+    <a href="#download--install">Download</a> &middot;
+    <a href="#quick-setup-guide">Quick Setup</a> &middot;
+    <a href="#deploy-a-free-247-cloudflare-worker-hub-optional">24/7 Cloud Hub &amp; Bot</a> &middot;
+    <a href="#key-features">Features</a> &middot;
+    <a href="#run-from-source">Run from Source</a>
+  </p>
 </div>
 
 ---
 
 ## Overview
 
-**QuotaPulse** is a lightweight, local-first desktop instrument and multi-device usage hub built for developers who work across multiple AI coding assistants. It monitors live token burn, cost, session history, and provider rate limits across **40+ AI tools** — including **Claude Code**, **Codex**, **Antigravity (Gemini + Claude/GPT)**, **Cursor**, **GitHub Copilot**, **OpenCode**, **OpenRouter**, **DeepSeek**, **Kimi**, **Zed**, and more — and delivers instant alerts the moment a quota resets, approaches exhaustion, or burns faster than your reset window.
+**QuotaPulse** is a lightweight, local-first desktop instrument and multi-device usage hub built for developers who work across multiple AI coding assistants. It tracks live token burn, spend, session history, and provider rate limits across **40+ AI tools** — including **Claude Code**, **Codex**, **Antigravity (Gemini + Claude/GPT)**, **Cursor**, **GitHub Copilot**, **OpenCode**, **OpenRouter**, **DeepSeek**, **Kimi**, **Zed**, and more — and alerts you the moment a quota resets, nears exhaustion, crosses your daily/monthly budget, or burns faster than its reset window.
+
+---
+
+## Setup with Your AI Coding Agent
+
+Use **Cursor**, **OpenAI Codex**, **Claude Code**, **Antigravity**, **Windsurf**, **GitHub Copilot**, or any coding agent to set up QuotaPulse automatically — no manual reading required.
+
+**Copy and paste this prompt into your AI coding agent:**
+
+```text
+Help me set up QuotaPulse (https://github.com/Sushmoy-Nandi/QuotaPulse) on my machine.
+
+First, ask me one quick question to pick my setup mode:
+1. Desktop App only (fastest — download installer or run locally)
+2. Desktop App + Alerts (Telegram, Discord, Slack, Email, or Desktop notifications)
+3. Full 24/7 Cloud Setup (Desktop App + free Cloudflare Worker Hub + 24/7 alerts when PC is off + interactive Telegram bot /status /today /next /mute + Mobile Web Dashboard PWA)
+
+Then execute my chosen mode step by step:
+- Detect my OS (Windows/macOS/Linux) and check whether I want the pre-built release from https://github.com/Sushmoy-Nandi/QuotaPulse/releases/latest or to clone and run from source (requires Node.js >= 22.15.0: `git clone https://github.com/Sushmoy-Nandi/QuotaPulse.git && cd QuotaPulse && npm install && npm start`).
+- If I want alerts, guide me through choosing channels (Telegram via @BotFather + Chat ID, Discord/Slack webhook URL, or Email SMTP/Resend), language (English, Bangla, Traditional/Simplified Chinese, Japanese, Korean), time zone, custom status colors, quiet hours, and daily/monthly budget caps.
+- If I choose Full 24/7 Cloud Setup:
+  1. In `worker/`, install dependencies and run `npx wrangler login` and `npx wrangler deploy`.
+  2. Generate a strong random shared secret (32-byte hex) and store it securely via `npx wrangler secret put TOKEN_MONITOR_SECRET`.
+  3. Store only the notification secrets I opt into via `npx wrangler secret put` (`TOKEN_MONITOR_TELEGRAM_BOT_TOKEN`, `TOKEN_MONITOR_EMAIL_API_KEY`, or `TOKEN_MONITOR_WEBHOOK_BEARER_TOKEN`). Never write or commit secrets to tracked files.
+  4. Verify `GET <worker-url>/health` returns HTTP 200 and show me my Mobile PWA URL (`<worker-url>/`).
+  5. Give me exact values to paste into QuotaPulse → Settings → Multi-device Sync (Hub URL + Shared Secret), then guide me to enable interactive Telegram bot commands and click "Activate bot commands on Hub" in Settings → Notifications → Telegram.
+- Finally, walk me through sending a test notification and testing `/status` and `/today` in Telegram (if enabled) so we verify everything end-to-end.
+```
+
+> **Security note:** Your AI agent will never need to store or commit secrets in the repo — Desktop credentials live in QuotaPulse's encrypted OS credential store, and Worker secrets live strictly in Cloudflare Wrangler Secrets.
+
+---
+
+## Download & Install
+
+Pre-built installers for **Windows**, **macOS**, and **Linux** are available on **[QuotaPulse v0.65.0](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.65.0)** (see all builds on the [Releases page](https://github.com/Sushmoy-Nandi/QuotaPulse/releases)):
+
+| Platform | Direct Download (`v0.65.0`) | Notes |
+|---|---|---|
+| **Windows Installer (x64)** | [QuotaPulse-Setup-0.65.0.exe](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.65.0/QuotaPulse-Setup-0.65.0.exe) | NSIS Installer (supports **Start at login** & **in-app auto-updates**) |
+| **Windows Portable (x64)** | [QuotaPulse-0.65.0.exe](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.65.0/QuotaPulse-0.65.0.exe) | Zero-install single executable |
+| **macOS Apple Silicon (`arm64`)** | [QuotaPulse-0.65.0-arm64.dmg](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.65.0/QuotaPulse-0.65.0-arm64.dmg) &middot; [ZIP](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.65.0/QuotaPulse-0.65.0-arm64.zip) | macOS 12+ (`arm64`) with in-app updates |
+| **macOS Intel (`x64`)** | [QuotaPulse-0.65.0-x64.dmg](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.65.0/QuotaPulse-0.65.0-x64.dmg) &middot; [ZIP](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.65.0/QuotaPulse-0.65.0-x64.zip) | macOS 12+ (`x64`) with in-app updates |
+| **Linux (`x64`)** | [QuotaPulse-0.65.0.AppImage](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.65.0/QuotaPulse-0.65.0.AppImage) | `chmod +x QuotaPulse-0.65.0.AppImage` to run |
+
+- **Direct In-App Updates:** Once installed (Windows Setup, macOS, or Linux AppImage), future releases can be checked, downloaded, and installed directly from **Settings → General → App Updates** or the footer update pill.
+- **Unsigned community builds:**
+  - **Windows:** If Windows SmartScreen appears, click **More info → Run anyway**.
+  - **macOS:** If Gatekeeper blocks first launch, run `xattr -cr /Applications/QuotaPulse.app` or right-click → **Open**.
+
+---
+
+## Quick Setup Guide
+
+### 1. Launch & Track Your AI Tools (1 min)
+
+1. Open **QuotaPulse** — local tools (Claude Code, Codex, Antigravity, Cursor, OpenCode, Zed, Cline, etc.) are detected automatically.
+2. Open **Settings → AI Tool Limits** to enable additional providers or link multiple accounts per provider (e.g., multiple Antigravity Google accounts or Codex accounts).
+3. *(Optional)* Switch the entire app interface language in **Settings → General → Interface language** (`English`, `বাংলা`, `繁體中文`, `简体中文`, `한국어`, `日本語`).
+
+### 2. Set Up Telegram, Discord, Slack, Email or Desktop Alerts (2 min)
+
+Open **Settings → Notifications** and turn on **Enable notifications**:
+
+- **Telegram (Recommended):**
+  1. Message [@BotFather](https://t.me/BotFather) on Telegram, run `/newbot`, and copy the **Bot Token**.
+  2. Start a chat with your new bot, then get your numeric **Chat ID** (e.g., via [@userinfobot](https://t.me/userinfobot)).
+  3. Enable **Telegram**, paste your **Bot Token** and **Chat ID**, click **Save**, and click **Send test Telegram**.
+- **Discord / Slack (Rich Embeds):**
+  - Enable **Webhook**, paste a Discord or Slack Incoming Webhook URL — QuotaPulse automatically detects Discord/Slack and sends color-coded rich embeds with progress bars, account labels, and reset timestamps.
+- **Email:**
+  - Choose **SMTP** (STARTTLS/TLS) on desktop, or **HTTP Email API (Resend)** for both desktop and Cloudflare Worker Hub.
+- **Customize Look & Rules:**
+  - Pick your **Alert Language**, **Time Zone** (e.g., `Asia/Dhaka`, `America/New_York`), **Status Colors** (Reset / Warning / Exhausted), and toggle **Provider Logo** with a **Live Preview** card right inside Settings.
+  - Configure **Usage Thresholds** (`80%`, `100%`), **Pre-Reset Reminders**, **Burn-Rate Warnings**, **Quiet Hours (DND)**, **Daily/Weekly Summary Digest**, and **Daily/Monthly USD Budget Alerts**.
+
+---
+
+## Deploy a Free 24/7 Cloudflare Worker Hub (Optional)
+
+Deploying the included `worker/` to **Cloudflare Workers (Free Tier)** unlocks:
+- **Multi-Device Sync:** Combine token usage, spend, heatmaps, and quotas across multiple laptops/desktops/servers.
+- **24/7 Cloud Alerts:** Receive reset, digest, and budget alerts even when your PC is turned off.
+- **Interactive Telegram Bot Commands:** Query live status or mute providers straight from Telegram.
+- **Mobile Web Dashboard (PWA):** Check all quotas and today's spend from your phone browser or Home Screen.
+
+### Deploy in 5 Commands
+
+```bash
+cd worker
+npm install
+npx wrangler login
+npx wrangler deploy
+```
+
+Set your required shared secret and optional Telegram bot token (never committed to git):
+
+```bash
+# 1. Generate a random shared secret and set it on your Worker
+npx wrangler secret put TOKEN_MONITOR_SECRET
+
+# 2. (Optional) Set your Telegram bot token for Worker alerts & interactive commands
+npx wrangler secret put TOKEN_MONITOR_TELEGRAM_BOT_TOKEN
+
+# Optional for Worker Email API or Webhook Bearer auth:
+# npx wrangler secret put TOKEN_MONITOR_EMAIL_API_KEY
+# npx wrangler secret put TOKEN_MONITOR_WEBHOOK_BEARER_TOKEN
+```
+
+### Connect QuotaPulse & Activate Telegram Bot Commands
+
+1. In QuotaPulse, open **Settings → Multi-device Sync**, select **Client (Sync to Hub)**, enter your Worker URL (`https://<your-worker>.workers.dev`) and your `TOKEN_MONITOR_SECRET`, and save.
+2. Open **Settings → Notifications → Telegram**, toggle **Enable interactive bot commands** ON, and click **Activate bot commands on Hub**.
+   - This registers your Worker's secure webhook (`X-Telegram-Bot-Api-Secret-Token`) and Telegram `/` menu in one click. Only Chat IDs listed in your **Chat IDs** allowlist can run commands.
+
+| Telegram Command | What It Does |
+|---|---|
+| `/status` | Live quota bars, remaining %, reset times & ⭐ Best Available account per provider |
+| `/today` | Today's & this month's token usage, USD cost, top tools & top models |
+| `/next` | Sorted countdown list of upcoming quota resets in your time zone |
+| `/mute <provider> [2h]` | Temporarily silence alerts for a provider (e.g., `/mute claude 2h`, `/mute codex 30m`) |
+| `/unmute <provider\|all>` | Re-enable alerts for a specific provider or all providers |
+| `/help` | List all available commands |
+
+### Open the Mobile Web Dashboard (PWA)
+
+1. Open your Worker URL directly in Safari (iOS) or Chrome (Android): `https://<your-worker>.workers.dev/`
+2. Enter your **Shared Secret** once to sign in (stored locally in your browser; zero secrets are embedded in HTML).
+3. Tap **Share → Add to Home Screen** (iOS) or **Install app** (Android) for a standalone mobile quota dashboard with 30-second auto-refresh.
 
 ---
 
@@ -74,40 +212,25 @@ QuotaPulse ships with a quiet **Studio Graphite** dark theme, a monochrome **Obs
 
 ## Key Features
 
-### Real-Time Quota Alert Pack
-- **Multi-channel delivery:** **Telegram** (`@BotFather` Bot API, supports user/group/`@channel` IDs and silent delivery), **Email** (SMTP with TLS/STARTTLS or HTTP Email API / Resend with BCC or individual privacy), **Webhook** (JSON POST with bearer auth & retries), and **Native Desktop Alerts**.
-- **Four trigger modes:**
-  - **Quota Reset Alerts** — notified immediately when a 5-hour, daily, or weekly window refills.
-  - **Usage Threshold Alerts** — fires once per cycle when usage crosses custom thresholds (e.g., `50%`, `80%`, `100%`).
-  - **Pre-Reset Reminders** — heads-up `N` minutes before an active window resets.
-  - **Burn-Rate Warnings** — alerts when your current usage pace will hit `0%` before the window resets.
-- **Clear Account & Time Context:** Every alert includes the exact **account email/label** and formats reset timestamps in your chosen **IANA Time Zone** (configured right inside Notifications Settings).
+### Rich Multi-Channel Alert Suite
+- **Color-coded, branded & localized alerts:** Custom status colors for **Reset**, **Warning**, and **Exhausted** events, optional **provider logo banners/icons**, progress bars, exact account email/label, IANA time zone formatting, and **6 alert languages** (`English`, `বাংলা`, `繁體中文`, `简体中文`, `日本語`, `한국어`) with a live Settings preview.
+- **Smart "Next Best Account" Advisor:** When one account runs low or hits `100%`, QuotaPulse automatically recommends the alternate account with the highest remaining quota in alerts and marks it with a **`Best available`** badge in the desktop UI and Mobile PWA.
+- **Four quota triggers + Budget & Digest:**
+  - **Quota Reset**, **Custom Thresholds** (`50%`, `80%`, `100%`), **Pre-Reset Reminders**, and **Burn-Rate Warnings**.
+  - **Quiet Hours (DND):** Suppress or deliver alerts silently during your sleep window.
+  - **Daily / Weekly Digest:** Scheduled usage & cost summary plus one-click **Send summary now**.
+  - **Budget Alerts:** Daily and monthly USD caps with configurable warning percentages.
+- **Channels:** **Telegram** (with interactive `/status`, `/today`, `/next`, `/mute`, `/unmute` bot commands), **Discord & Slack** (auto-detected rich embeds), **Email** (SMTP or Resend/HTTP Email API), **Custom Webhooks**, and **Native Desktop Alerts**.
+- **Alert History Log:** Inspect the last 50 delivered alerts right inside Settings.
 
 ### Live Token, Cost & AI Tool Limits
 - **40+ AI tools tracked automatically:** Claude Code, Codex, Antigravity (both **Gemini** and **Claude/GPT** pools), Cursor IDE/CLI, GitHub Copilot, OpenCode, Hermes Agent, OpenClaw, Cline, Factory Droid, Kimi, Qwen, Grok Build, Zed, Kilo, MiMo, DeepSeek Harness, Cherry Studio, LM Studio, Unsloth Studio, Devin, OpenRouter, MiniMax, Volcengine, Ollama, Alibaba Cloud, and custom OpenAI/New API balance endpoints.
-- **Multi-account limits:** Track multiple accounts side by side per provider, switch active Codex accounts in one click, and inspect session/weekly/credits windows.
+- **Multi-account limits:** Track multiple accounts side by side per provider, switch active Codex accounts in one click, and inspect session, weekly, and credits windows.
+- **Export & Share:** One-click **CSV usage export** and a **1200&times;630 Shareable PNG Usage Card** (copy to clipboard or save as PNG).
 - **Live token speed & breakdowns:** Optional live `tok/s` or `TPM` readout, per-session prompt breakdown, cache hit-rate analytics, and USD/TWD/HKD/CNY currency conversion.
 - **Edge Dock & Floating Bubble:** Slim auto-hiding screen-edge quota rail or collapsible desktop bubble with customizable items.
-- **Multi-device Sync (Hub & Cloudflare Worker):** Sync usage, limits, subscriptions, and notifications across laptops and servers via the self-hosted Node Hub (`npm run hub`), headless CLI agent (`npm run agent`), or Cloudflare Worker (`worker/`).
-- **Local-first & private:** Credentials stay in the main-process credential store; raw transcripts never leave your machine.
-
----
-
-## Download & Install
-
-Pre-built installers for **Windows**, **macOS**, and **Linux** are available on **[QuotaPulse v0.65.0](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.65.0)** (see all builds on the [Releases page](https://github.com/Sushmoy-Nandi/QuotaPulse/releases)):
-
-| Platform | Direct Download (`v0.65.0`) | Notes |
-|---|---|---|
-| **Windows Installer (x64)** | [QuotaPulse-Setup-0.65.0.exe](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.65.0/QuotaPulse-Setup-0.65.0.exe) | NSIS Installer (supports **Start at login**) |
-| **Windows Portable (x64)** | [QuotaPulse-0.65.0.exe](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.65.0/QuotaPulse-0.65.0.exe) | Zero-install single executable |
-| **macOS Apple Silicon (`arm64`)** | [QuotaPulse-0.65.0-arm64.dmg](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.65.0/QuotaPulse-0.65.0-arm64.dmg) · [ZIP](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.65.0/QuotaPulse-0.65.0-arm64.zip) | macOS 12+ (`arm64`) |
-| **macOS Intel (`x64`)** | [QuotaPulse-0.65.0-x64.dmg](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.65.0/QuotaPulse-0.65.0-x64.dmg) · [ZIP](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.65.0/QuotaPulse-0.65.0-x64.zip) | macOS 12+ (`x64`) |
-| **Linux (`x64`)** | [QuotaPulse-0.65.0.AppImage](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.65.0/QuotaPulse-0.65.0.AppImage) | `chmod +x QuotaPulse-0.65.0.AppImage` to run |
-
-> **Note on unsigned community builds:**
-> - **Windows:** If Windows SmartScreen appears, click **More info → Run anyway**.
-> - **macOS:** If Gatekeeper blocks first launch, run `xattr -cr /Applications/QuotaPulse.app` or right-click → **Open**.
+- **Full Bangla (`বাংলা`) & 6-Language UI:** Switch seamlessly between English, Bangla, Traditional Chinese, Simplified Chinese, Korean, and Japanese.
+- **Local-first & private:** Credentials stay in the main-process OS credential store; raw conversation transcripts never leave your machine.
 
 ---
 
@@ -136,12 +259,12 @@ npm run dist:mac:x64
 npm run dist:linux
 ```
 
-### Other Commands
+### Self-Hosted Node Hub, Headless Agent & Verification
 
 ```bash
-npm run hub         # Start the self-hosted Node sync Hub (port 17321)
-npm run agent       # Start headless collector -> Hub agent
-npm run agent:once  # One-shot collect + push (for cron/Task Scheduler)
+npm run hub         # Start the self-hosted Node sync Hub + Mobile PWA (port 17321)
+npm run agent       # Start headless collector -> Hub agent (Linux/macOS/Windows servers)
+npm run agent:once  # One-shot collect + push (for cron / launchd / Task Scheduler)
 npm run lint        # Run ESLint
 npm test            # Run the Node test suite
 npm run verify      # Run lint + tests
@@ -151,7 +274,7 @@ npm run verify      # Run lint + tests
 
 ## Automated Cross-Platform Releases
 
-Pushing a version tag automatically builds **Windows (`.exe` Setup & Portable)**, **macOS (`arm64` & `x64` `.dmg`/`.zip`)**, and **Linux (`.AppImage`)** via GitHub Actions (`.github/workflows/release.yml`) and publishes all binaries to GitHub Releases:
+Pushing a version tag automatically builds **Windows (`.exe` Setup & Portable)**, **macOS (`arm64` & `x64` `.dmg`/`.zip`)**, and **Linux (`.AppImage`)** along with `latest.yml`, `latest-mac.yml`, and `latest-linux.yml` auto-update metadata via GitHub Actions (`.github/workflows/release.yml`):
 
 ```bash
 git tag v0.65.0
