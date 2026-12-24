@@ -295,7 +295,14 @@ test('renderMobileDashboardHtml escapes title and sanitizes unsafe assetBaseUrl'
 
 test('mobileDashboard.js source is Worker-safe with zero Node built-ins', () => {
   const source = fs.readFileSync(MODULE_PATH, 'utf8');
-  assert.doesNotMatch(source, /\brequire\s*\(/);
+  const requireTargets = [...source.matchAll(/\brequire\s*\(\s*(['"`])([^'"`]+)\1\s*\)/g)].map((match) => match[2]);
+  for (const target of requireTargets) {
+    assert.ok(
+      target.startsWith('./') || target.startsWith('../'),
+      `expected only relative Worker-safe shared imports, found require(${JSON.stringify(target)})`
+    );
+  }
+  assert.doesNotMatch(source, /\brequire\s*\(\s*(?!['"`]\.\.?\/)/);
   assert.doesNotMatch(source, /\bnode:[a-z]+/);
   assert.doesNotMatch(source, /\bprocess\.env\b|\bBuffer\b/);
 });
