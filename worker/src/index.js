@@ -25,6 +25,17 @@ const CORS_HEADERS = {
   'access-control-allow-headers': 'authorization,content-type,x-token-monitor-secret,x-token-monitor-response,x-token-monitor-stream'
 };
 
+const PWA_SECURITY_HEADERS = {
+  'content-security-policy': "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: https://raw.githubusercontent.com; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+  'x-content-type-options': 'nosniff'
+};
+
+const MAX_TELEGRAM_WEBHOOK_BYTES = 262_144;
+const MUTE_PROVIDER_RE = /^[a-z0-9._-]{1,64}$/;
+const UNSAFE_MUTE_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+
 function jsonResponse(status, payload, extra = {}, request = null) {
   const body = JSON.stringify(payload);
   const shouldCompress = hubProtocol.acceptsEncoding(request, 'gzip')
@@ -106,7 +117,7 @@ export default {
         headers: {
           'content-type': 'text/html; charset=utf-8',
           'cache-control': 'no-store',
-          'x-content-type-options': 'nosniff',
+          ...PWA_SECURITY_HEADERS,
           ...CORS_HEADERS
         }
       });
@@ -899,7 +910,7 @@ export class HubDO {
         headers: {
           'content-type': 'text/html; charset=utf-8',
           'cache-control': 'no-store',
-          'x-content-type-options': 'nosniff',
+          ...PWA_SECURITY_HEADERS,
           ...CORS_HEADERS
         }
       });
@@ -957,9 +968,20 @@ export class HubDO {
       if (!expectedSecret || !providedSecret || !(await timingSafeEqualText(providedSecret, expectedSecret))) {
         return jsonResponse(401, { error: 'unauthorized' });
       }
+      const declaredLength = Number(request.headers.get('content-length') || 0);
+      if (Number.isFinite(declaredLength) && declaredLength > MAX_TELEGRAM_WEBHOOK_BYTES) {
+        return jsonResponse(413, { error: 'payload_too_large' });
+      }
       let update;
-      try { update = await request.json(); }
-      catch (error) { return jsonResponse(400, { error: 'bad_request', message: error.message }); }
+      try {
+        const rawBody = await request.text();
+        if (this.encoder.encode(rawBody).byteLength > MAX_TELEGRAM_WEBHOOK_BYTES) {
+          return jsonResponse(413, { error: 'payload_too_large' });
+        }
+        update = JSON.parse(rawBody);
+      } catch (error) {
+        return jsonResponse(400, { error: 'bad_request', message: error.message });
+      }
 
       const { effectiveConfig, secrets } = await this.resolveNotificationRuntime();
       if (!effectiveConfig.telegram?.commandsEnabled || !secrets.notifyTelegramBotToken) {
@@ -1000,6 +1022,14 @@ export class HubDO {
       }
 
       if (result.handled) {
+        if (result.callbackQueryId) {
+          await telegramBot.answerTelegramCallbackQuery({
+            fetch: (...args) => this.workerOutboundFetch(...args),
+            botToken: secrets.notifyTelegramBotToken,
+            callbackQueryId: result.callbackQueryId,
+            text: result.callbackToast || ''
+          });
+        }
         const replySender = telegramSenderMod.createTelegramSender(
           { chatIds: [String(result.chatId)] },
           {
@@ -1011,7 +1041,8 @@ export class HubDO {
           chatIds: [String(result.chatId)],
           text: result.replyText,
           html: result.replyHtml,
-          parseMode: result.parseMode || 'HTML'
+          parseMode: result.parseMode || 'HTML',
+          ...(result.replyMarkup ? { replyMarkup: result.replyMarkup } : {})
         });
       }
 
@@ -1206,6 +1237,62 @@ export class HubDO {
       await this.notificationHistoryQueue;
       const items = await this.getNotificationHistory();
       return jsonResponse(200, { ok: true, items }, {}, request);
+    }
+
+    if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/api/notifications/mutes') {
+      const mutes = await this.loadTelegramMutes();
+      const nowMs = this.nowMs();
+      const active = {};
+      for (const [key, untilMs] of Object.entries(mutes || {})) {
+        if (Number.isFinite(Number(untilMs)) && Number(untilMs) > nowMs) {
+          active[key] = Math.round(Number(untilMs));
+        }
+      }
+      return jsonResponse(200, { ok: true, mutes: active }, {}, request);
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/notifications/mutes') {
+      let payload;
+      try { payload = await request.json(); }
+      catch (error) { return jsonResponse(400, { error: 'bad_request', message: error.message }); }
+      const action = String(payload?.action || '').trim().toLowerCase();
+      const provider = String(payload?.provider || '').trim().toLowerCase();
+      if (action !== 'mute' && action !== 'unmute') {
+        return jsonResponse(400, { error: 'bad_request', message: 'action must be "mute" or "unmute"' });
+      }
+      if (!provider || UNSAFE_MUTE_KEYS.has(provider) || (provider !== 'all' && !MUTE_PROVIDER_RE.test(provider))) {
+        return jsonResponse(400, { error: 'bad_request', message: 'Invalid provider identifier' });
+      }
+      if (action === 'mute' && provider === 'all') {
+        return jsonResponse(400, { error: 'bad_request', message: 'Specify a provider id to mute' });
+      }
+      const rawMinutes = Number(payload?.durationMinutes);
+      const durationMinutes = Number.isFinite(rawMinutes)
+        ? Math.max(5, Math.min(7 * 24 * 60, Math.round(rawMinutes)))
+        : 120;
+      const nowMs = this.nowMs();
+      const nextMutes = await this.enqueueNotificationStateOp(async () => {
+        const current = await this.loadTelegramMutes();
+        const updated = {};
+        for (const [k, v] of Object.entries(current || {})) {
+          if (Number.isFinite(Number(v)) && Number(v) > nowMs) updated[k] = Math.round(Number(v));
+        }
+        if (action === 'mute') {
+          updated[provider] = nowMs + durationMinutes * 60_000;
+        } else if (provider === 'all') {
+          for (const k of Object.keys(updated)) delete updated[k];
+        } else {
+          delete updated[provider];
+        }
+        this.telegramMutesCache = updated;
+        await this.state.storage.put(NOTIFICATIONS_MUTES_KEY, updated);
+        if (this.notificationDispatcher) {
+          this.notificationDispatcher.updateMutedUntil(updated);
+        }
+        return updated;
+      });
+      await this.syncNotificationAlarm({ mutes: nextMutes });
+      return jsonResponse(200, { ok: true, mutes: nextMutes });
     }
 
     if (request.method === 'POST' && url.pathname === '/api/notifications/digest') {

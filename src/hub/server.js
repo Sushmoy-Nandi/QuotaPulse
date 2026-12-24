@@ -57,12 +57,21 @@ const {
 const { createSmtpSender } = require('../shared/notifications/smtp');
 const { createTelegramSender } = require('../shared/notifications/telegram');
 const {
+  answerTelegramCallbackQuery,
   handleTelegramWebhookUpdate,
   registerTelegramBotWebhook
 } = require('../shared/notifications/telegramBot');
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 const MAX_SSE_ANNOUNCED_CYCLES = 500;
+const MUTE_PROVIDER_RE = /^[a-z0-9._-]{1,64}$/;
+const UNSAFE_MUTE_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+const PWA_SECURITY_HEADERS = {
+  'content-security-policy': "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: https://raw.githubusercontent.com; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+  'x-content-type-options': 'nosniff'
+};
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -739,12 +748,14 @@ function createHub({
 
     // Static Mobile Web Dashboard & PWA manifest — ZERO secrets or private data embedded.
     if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/') {
-      return sendText(
-        res,
-        200,
-        req.method === 'HEAD' ? '' : renderMobileDashboardHtml(),
-        'text/html; charset=utf-8'
-      );
+      const body = req.method === 'HEAD' ? '' : renderMobileDashboardHtml();
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        ...PWA_SECURITY_HEADERS
+      });
+      res.end(body);
+      return;
     }
 
     if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/manifest.webmanifest') {
@@ -814,6 +825,14 @@ function createHub({
             (logger.warn || logger.error || console.warn)(`Failed to persist Telegram mutes: ${error.message}`);
           }
         }
+        if (result.callbackQueryId) {
+          await answerTelegramCallbackQuery({
+            fetch: (...args) => (fetchImpl || globalThis.fetch)(...args),
+            botToken,
+            callbackQueryId: result.callbackQueryId,
+            text: result.callbackToast || ''
+          });
+        }
         const replySender = createTelegramSender(
           { chatIds: [String(result.chatId)] },
           {
@@ -826,7 +845,8 @@ function createHub({
           chatIds: [String(result.chatId)],
           text: result.replyText,
           html: result.replyHtml,
-          parseMode: result.parseMode || 'HTML'
+          parseMode: result.parseMode || 'HTML',
+          ...(result.replyMarkup ? { replyMarkup: result.replyMarkup } : {})
         });
       }
       return sendJson(res, 200, { ok: true, handled: Boolean(result.handled) });
@@ -937,6 +957,52 @@ function createHub({
 
     if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/api/notifications/history') {
       return sendJson(res, 200, getNotificationHistory());
+    }
+
+    if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/api/notifications/mutes') {
+      const active = normalizeStoredMutes(store.notifications.mutes, nowMs());
+      return sendJson(res, 200, { ok: true, mutes: active });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/notifications/mutes') {
+      let payload;
+      try {
+        payload = await readJsonBody(req);
+      } catch (error) {
+        if (error.code === 'payload_too_large') {
+          res.shouldKeepAlive = false;
+          return sendJson(res, 413, { error: 'payload_too_large', message: error.message }, { connection: 'close' });
+        }
+        return sendJson(res, 400, { error: 'bad_request', message: error.message });
+      }
+      const action = String(payload?.action || '').trim().toLowerCase();
+      const provider = String(payload?.provider || '').trim().toLowerCase();
+      if (action !== 'mute' && action !== 'unmute') {
+        return sendJson(res, 400, { error: 'bad_request', message: 'action must be "mute" or "unmute"' });
+      }
+      if (!provider || UNSAFE_MUTE_KEYS.has(provider) || (provider !== 'all' && !MUTE_PROVIDER_RE.test(provider))) {
+        return sendJson(res, 400, { error: 'bad_request', message: 'Invalid provider identifier' });
+      }
+      if (action === 'mute' && provider === 'all') {
+        return sendJson(res, 400, { error: 'bad_request', message: 'Specify a provider id to mute' });
+      }
+      const rawMinutes = Number(payload?.durationMinutes);
+      const durationMinutes = Number.isFinite(rawMinutes)
+        ? Math.max(5, Math.min(7 * 24 * 60, Math.round(rawMinutes)))
+        : 120;
+      const currentMs = nowMs();
+      const updated = normalizeStoredMutes(store.notifications.mutes, currentMs);
+      if (action === 'mute') {
+        updated[provider] = currentMs + durationMinutes * 60_000;
+      } else if (provider === 'all') {
+        for (const k of Object.keys(updated)) delete updated[k];
+      } else {
+        delete updated[provider];
+      }
+      store.notifications.mutes = updated;
+      notificationDispatcher.updateMutedUntil(updated);
+      try { persist(); } catch (_) {}
+      return sendJson(res, 200, { ok: true, mutes: updated });
     }
 
     if (req.method === 'POST' && url.pathname === '/api/notifications/digest') {

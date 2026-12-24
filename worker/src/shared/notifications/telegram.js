@@ -215,6 +215,7 @@ function createTelegramSender(config, options = {}) {
     formattedText,
     parseMode,
     photoUrl,
+    replyMarkup,
     silent,
     diagnostics
   }) {
@@ -222,6 +223,9 @@ function createTelegramSender(config, options = {}) {
     const safeSendPhotoEndpoint = `${baseCheck.url}/bot[REDACTED]/sendPhoto`;
     const sendMessageEndpoint = `${baseCheck.url}/bot${botToken}/sendMessage`;
     const safeSendMessageEndpoint = `${baseCheck.url}/bot[REDACTED]/sendMessage`;
+    const validReplyMarkup = replyMarkup && typeof replyMarkup === 'object' && !Array.isArray(replyMarkup)
+      ? replyMarkup
+      : null;
 
     const canSendPhoto = Boolean(photoUrl) && formattedText.length <= MAX_PHOTO_CAPTION_LENGTH;
     if (canSendPhoto) {
@@ -230,6 +234,7 @@ function createTelegramSender(config, options = {}) {
         photo: photoUrl,
         caption: formattedText,
         ...(parseMode ? { parse_mode: parseMode } : {}),
+        ...(validReplyMarkup ? { reply_markup: validReplyMarkup } : {}),
         ...(silent ? { disable_notification: true } : {})
       };
       const photoRes = await postJson(sendPhotoEndpoint, safeSendPhotoEndpoint, chatId, photoBody, diagnostics);
@@ -256,6 +261,7 @@ function createTelegramSender(config, options = {}) {
       text: messageText,
       disable_web_page_preview: true,
       ...(parseMode ? { parse_mode: parseMode } : {}),
+      ...(validReplyMarkup ? { reply_markup: validReplyMarkup } : {}),
       ...(silent ? { disable_notification: true } : {})
     };
     const msgRes = await postJson(sendMessageEndpoint, safeSendMessageEndpoint, chatId, msgBody, diagnostics);
@@ -270,6 +276,7 @@ function createTelegramSender(config, options = {}) {
         chat_id: chatId,
         text: clampText(plainText, MAX_MESSAGE_LENGTH),
         disable_web_page_preview: true,
+        ...(validReplyMarkup ? { reply_markup: validReplyMarkup } : {}),
         ...(silent ? { disable_notification: true } : {})
       };
       return postJson(sendMessageEndpoint, safeSendMessageEndpoint, chatId, fallbackBody, diagnostics);
@@ -284,6 +291,7 @@ function createTelegramSender(config, options = {}) {
     html,
     parseMode,
     photoUrl,
+    replyMarkup,
     disableNotification
   } = {}) {
     const diagnostics = [];
@@ -391,6 +399,7 @@ function createTelegramSender(config, options = {}) {
         formattedText,
         parseMode: resolvedParseMode,
         photoUrl: validPhotoUrl,
+        replyMarkup,
         silent,
         diagnostics
       });

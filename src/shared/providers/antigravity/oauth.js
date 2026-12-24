@@ -101,8 +101,7 @@ function parseClientFromText(content) {
   if (secrets.length === 1 && ids.length > 1) {
     return { clientId: ids.at(-1), clientSecret: secrets[0] };
   }
-  const clientSecret = secrets.length === ids.length && secrets.length > 1 ? secrets.at(-1) : secrets[0];
-  return { clientId: ids[0], clientSecret };
+  return { clientId: ids[0], clientSecret: secrets[0] };
 }
 
 function candidateOAuthArtifacts(options = {}) {

@@ -40,7 +40,7 @@ const els = {
 const RANGES = ['7', '30', '90', '365', 'all'];
 const state = {
   tab: 'activity', range: '30', stackBy: 'client', mode: 'bars', flat: false, isLight: false,
-  locale: 'en', currency: 'USD', compactTokenUnits: 'western', history: null, chartModel: null,
+  locale: 'en', currency: 'USD', compactTokenUnits: 'western', history: null, stats: null, chartModel: null,
   chartKind: 'bars', motion: 'none', reduceMotion: 'system',
   heatmapMetric: 'cost'
 };
@@ -545,6 +545,183 @@ function renderActivity() {
   });
   balanceStatCards();
   renderBreakdown();
+  renderResetTimeline();
+  renderWeeklyInsights();
+}
+
+function formatTimelineEta(msDiff) {
+  const mins = Math.max(1, Math.round(msDiff / 60_000));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h > 0 && m > 0) return `${h}h ${m}m`;
+  if (h > 0) return `${h}h`;
+  return `${m}m`;
+}
+
+function formatHourShort(h) {
+  const n = ((h % 24) + 24) % 24;
+  if (n === 0) return '12 AM';
+  if (n < 12) return `${n} AM`;
+  if (n === 12) return '12 PM';
+  return `${n - 12} PM`;
+}
+
+function renderResetTimeline() {
+  const container = document.getElementById('dashResetTimeline');
+  const countEl = document.getElementById('dashTimelineCount');
+  if (!container) return;
+  const nowMs = Date.now();
+  const horizonMs = 24 * 3_600_000;
+  const providers = Array.isArray(state.stats?.limits?.providers) ? state.stats.limits.providers : [];
+  const rows = [];
+
+  for (const p of providers) {
+    if (!p || p.status !== 'ok') continue;
+    const windows = Array.isArray(p.windows) ? p.windows : [];
+    const label = p.providerLabel || p.provider || 'Provider';
+    const acct = p.accountEmail || p.accountName || p.accountLabel || '';
+    for (const w of windows) {
+      if (!w || !w.resetsAt || w.boundaryKind === 'expiry' || w.metric === 'credits') continue;
+      const ts = Date.parse(String(w.resetsAt));
+      if (!Number.isFinite(ts) || ts <= nowMs || ts > nowMs + horizonMs) continue;
+      const usedPct = Number.isFinite(Number(w.usedPercent)) ? Math.max(0, Math.min(100, Number(w.usedPercent))) : null;
+      const remPct = usedPct !== null ? Math.max(0, Math.round((100 - usedPct) * 10) / 10) : null;
+      const offsetPct = Math.max(3, Math.min(97, ((ts - nowMs) / horizonMs) * 100));
+      const cls = usedPct !== null && usedPct >= 100 ? 'exhausted' : (usedPct !== null && usedPct >= 80 ? 'warning' : 'ok');
+      rows.push({ ts, iso: String(w.resetsAt), label, acct, winLabel: w.label || w.kind || 'Quota', remPct, offsetPct, cls });
+    }
+  }
+
+  rows.sort((a, b) => a.ts - b.ts);
+  if (countEl) countEl.textContent = rows.length > 0 ? String(rows.length) : '';
+  if (rows.length === 0) {
+    container.innerHTML = `<div class="dash-insight-empty">${escapeHtml(t('dashboard.timeline.empty'))}</div>`;
+    return;
+  }
+
+  const tz = state.settings?.notifications?.timeZone || undefined;
+  container.innerHTML = rows.slice(0, 8).map((r) => {
+    let timeStr;
+    try {
+      timeStr = new Intl.DateTimeFormat(state.locale || 'en', {
+        hour: 'numeric',
+        minute: '2-digit',
+        ...(tz && tz !== 'auto' ? { timeZone: tz } : {})
+      }).format(new Date(r.ts));
+    } catch (_) {
+      timeStr = new Date(r.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    }
+    const name = `${r.label}${r.acct ? ` (${r.acct})` : ''} — ${r.winLabel}`;
+    const remNote = r.remPct !== null ? `${r.remPct}%` : '';
+    return `<div class="dash-tl-row">
+      <div class="dash-tl-top"><span class="dash-tl-name" title="${escapeHtml(name)}">${escapeHtml(name)}</span><span class="dash-tl-eta">${escapeHtml(formatTimelineEta(r.ts - nowMs))}</span></div>
+      <div class="dash-tl-track"><div class="dash-tl-marker ${escapeHtml(r.cls)}" style="left:${r.offsetPct.toFixed(1)}%"></div></div>
+      <div class="dash-tl-sub"><span>${escapeHtml(timeStr)}</span><span>${escapeHtml(remNote)}</span></div>
+    </div>`;
+  }).join('');
+}
+
+function renderWeeklyInsights() {
+  const container = document.getElementById('dashWeeklyInsights');
+  if (!container) return;
+  const daily = (state.history?.daily || []).slice(-7);
+  let weekTokens = 0;
+  let weekCost = 0;
+  let activeDays = 0;
+  const clientMap = {};
+  const modelMap = {};
+  for (const d of daily) {
+    const tok = Number(d?.tokens || 0);
+    const cost = Number(d?.cost || 0);
+    if (tok > 0) { weekTokens += tok; activeDays += 1; }
+    if (cost > 0) weekCost += cost;
+    if (d?.perClient) {
+      for (const [k, v] of Object.entries(d.perClient)) {
+        const id = k === 'antigravity-cli' ? 'antigravity' : k;
+        clientMap[id] = (clientMap[id] || 0) + Number(v?.tokens ?? v ?? 0);
+      }
+    }
+    if (d?.perModel) {
+      for (const [k, v] of Object.entries(d.perModel)) {
+        modelMap[k] = (modelMap[k] || 0) + Number(v?.tokens ?? v ?? 0);
+      }
+    }
+  }
+
+  const topTool = Object.entries(clientMap).sort((a, b) => b[1] - a[1])[0] || null;
+  const topModel = Object.entries(modelMap).sort((a, b) => b[1] - a[1])[0] || null;
+
+  const cacheSrc = state.stats?.periods?.week || state.stats?.periods?.month || state.stats?.periods?.today || {};
+  const cacheRead = Math.max(0, Number(cacheSrc.cacheRead || cacheSrc.cacheReadTokens || 0) || 0);
+  const inputTok = Math.max(0, Number(cacheSrc.input || cacheSrc.inputTokens || 0) || 0);
+  const hitRate = (inputTok + cacheRead) > 0 ? Math.round((cacheRead / (inputTok + cacheRead)) * 1000) / 10 : 0;
+  const srcCost = Number(cacheSrc.costUsd || cacheSrc.cost || 0) || 0;
+  const srcTotal = Number(cacheSrc.totalTokens || 0) || 0;
+  const uncached = Math.max(1, srcTotal - cacheRead * 0.9);
+  const blendedRate = srcCost > 0 ? Math.max(0.5e-6, Math.min(6e-6, srcCost / uncached)) : 2.5e-6;
+  const cacheSavingsUsd = cacheRead > 0 ? cacheRead * blendedRate * 0.9 : 0;
+
+  const hourly = new Array(24).fill(0);
+  const nowMs = Date.now();
+  const sevenDaysAgo = nowMs - 7 * 86_400_000;
+  const seen = new Set();
+  for (const map of [state.stats?.periods?.week?.sessions, state.stats?.periods?.month?.sessions, state.stats?.periods?.today?.sessions]) {
+    if (!map || typeof map !== 'object') continue;
+    for (const [key, s] of Object.entries(map)) {
+      if (!s || seen.has(key)) continue;
+      const rawTs = s.lastActivityAt || s.updatedAt || s.startedAt;
+      const ts = typeof rawTs === 'number' ? rawTs : Date.parse(String(rawTs || ''));
+      if (!Number.isFinite(ts) || ts < sevenDaysAgo) continue;
+      seen.add(key);
+      const h = new Date(ts).getHours();
+      hourly[h] += Math.max(1, Number(s.totalTokens || s.tokens || 1) || 1);
+    }
+  }
+
+  let peakStart = -1;
+  let peakSum = 0;
+  for (let h = 0; h < 24; h += 1) {
+    const s = hourly[h] + hourly[(h + 1) % 24] + hourly[(h + 2) % 24];
+    if (s > peakSum) { peakSum = s; peakStart = h; }
+  }
+  const peakLabel = peakStart >= 0 ? `${formatHourShort(peakStart)} – ${formatHourShort(peakStart + 3)}` : '—';
+  const maxHour = Math.max(1, ...hourly);
+  const peakSet = new Set(peakStart >= 0 ? [peakStart, (peakStart + 1) % 24, (peakStart + 2) % 24] : []);
+
+  if (weekTokens === 0 && cacheRead === 0 && peakStart < 0) {
+    container.innerHTML = `<div class="dash-insight-empty">${escapeHtml(t('dashboard.insights.empty'))}</div>`;
+    return;
+  }
+
+  const sparkHtml = peakStart >= 0
+    ? `<div class="dash-peak-bars" title="${escapeHtml(t('dashboard.insights.peakHours'))}">${hourly.map((v, h) => {
+      const pct = Math.max(6, Math.round((v / maxHour) * 100));
+      return `<div class="dash-peak-bar${peakSet.has(h) ? ' peak' : ''}" style="height:${pct}%"></div>`;
+    }).join('')}</div>`
+    : '';
+
+  container.innerHTML = `<div class="dash-insight-cards">
+    <div class="dash-insight-stat">
+      <div class="dash-insight-k">${escapeHtml(t('dashboard.insights.cacheSavings'))}</div>
+      <div class="dash-insight-v savings">${escapeHtml(formatCostCompact(cacheSavingsUsd))}</div>
+      <div class="dash-insight-s">${escapeHtml(hitRate > 0 ? `${hitRate}% hit · ${formatCompact(cacheRead)}` : '—')}</div>
+    </div>
+    <div class="dash-insight-stat">
+      <div class="dash-insight-k">${escapeHtml(t('dashboard.insights.peakHours'))}</div>
+      <div class="dash-insight-v">${escapeHtml(peakLabel)}</div>
+      <div class="dash-insight-s">${escapeHtml(`${activeDays}/7d · ${formatCompact(weekTokens)}`)}</div>
+    </div>
+    <div class="dash-insight-stat">
+      <div class="dash-insight-k">${escapeHtml(t('dashboard.insights.topTool'))}</div>
+      <div class="dash-insight-v">${escapeHtml(topTool ? topTool[0] : '—')}</div>
+      <div class="dash-insight-s">${escapeHtml(topTool ? formatCompact(topTool[1]) : '—')}</div>
+    </div>
+    <div class="dash-insight-stat">
+      <div class="dash-insight-k">${escapeHtml(t('dashboard.insights.topModel'))}</div>
+      <div class="dash-insight-v">${escapeHtml(topModel ? topModel[0] : '—')}</div>
+      <div class="dash-insight-s">${escapeHtml(weekCost > 0 ? formatCostCompact(weekCost) : '—')}</div>
+    </div>
+  </div>${sparkHtml}`;
 }
 
 function renderNow() {
@@ -660,7 +837,14 @@ async function refresh() {
   refreshRunning = true;
   try {
     state.motion = state.history ? 'update' : 'entry';
-    state.history = await window.tokenMonitor.getDashboardHistory();
+    const [history, stats] = await Promise.all([
+      window.tokenMonitor.getDashboardHistory(),
+      typeof window.tokenMonitor.getStats === 'function'
+        ? window.tokenMonitor.getStats().catch(() => state.stats)
+        : Promise.resolve(state.stats)
+    ]);
+    state.history = history;
+    if (stats) state.stats = stats;
     render();
   } catch (error) {
     state.motion = 'none';
@@ -775,6 +959,14 @@ function handleDashboardHistoryChanged() {
 }
 
 window.tokenMonitor.onDashboardHistoryChanged?.(handleDashboardHistoryChanged);
+window.tokenMonitor.onStatsPush?.((nextStats) => {
+  if (!nextStats) return;
+  state.stats = nextStats;
+  if (!document.hidden && state.tab === 'activity') {
+    renderResetTimeline();
+    renderWeeklyInsights();
+  }
+});
 
 els.tabs.forEach((tab) => tab.addEventListener('click', () => {
   if (state.tab === tab.dataset.tab) return;

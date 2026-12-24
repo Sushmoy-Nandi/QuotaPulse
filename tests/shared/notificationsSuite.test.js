@@ -763,7 +763,7 @@ test('Telegram Bot enforces strict chat allowlist, handles /status /today /next 
   assert.equal(regOk.commandsOk, true);
   assert.equal(regCalls.length, 2);
   assert.equal(regCalls[0].body.secret_token, 'my_super_secret_header_token');
-  assert.deepEqual(regCalls[0].body.allowed_updates, ['message']);
+  assert.deepEqual(regCalls[0].body.allowed_updates, ['message', 'callback_query']);
   assert.deepEqual(regCalls[1].body.commands, TELEGRAM_BOT_COMMANDS);
   assert.doesNotMatch(regOk.diagnostics.join('\n'), /AAHdqTcv|my_super_secret_header_token/);
 

@@ -848,11 +848,208 @@ function appendAlertHistory(history, entry, maxEntries = DEFAULT_MAX_HISTORY_ENT
   return [cleanEntry, ...existing].slice(0, cap);
 }
 
+function buildResetTimeline(limits, options = {}) {
+  const nowMs = typeof options?.nowMs === 'number' && Number.isFinite(options.nowMs)
+    ? options.nowMs
+    : Date.now();
+  const horizonHours = Number.isFinite(Number(options?.horizonHours)) && Number(options.horizonHours) > 0
+    ? Math.min(168, Number(options.horizonHours))
+    : 24;
+  const horizonMs = horizonHours * 3_600_000;
+  const entries = [];
+  const providers = Array.isArray(limits?.providers) ? limits.providers : [];
+
+  for (const row of providers) {
+    if (!isPlainObject(row) || cleanText(row.status).toLowerCase() !== 'ok') continue;
+    const provider = cleanText(row.provider).toLowerCase();
+    if (!provider) continue;
+    const providerLabel = LIMIT_PROVIDER_LABELS[provider] || resolveToolLabel(provider);
+    const accountDisplay = resolveAccountDisplay(row);
+    const windows = eligibleWindowsForRow(row);
+    for (const win of windows) {
+      if (!win.resetsAt) continue;
+      const resetsAtMs = Date.parse(win.resetsAt);
+      if (!Number.isFinite(resetsAtMs) || resetsAtMs <= nowMs || resetsAtMs > nowMs + horizonMs) {
+        continue;
+      }
+      const resetsInMinutes = Math.max(1, Math.round((resetsAtMs - nowMs) / 60_000));
+      const offsetPercent = round2(Math.max(0, Math.min(100, ((resetsAtMs - nowMs) / horizonMs) * 100)));
+      const status = win.usedPercent >= 100 ? 'exhausted' : (win.usedPercent >= 80 ? 'warning' : 'ok');
+      entries.push({
+        provider,
+        providerLabel,
+        accountDisplay,
+        windowLabel: win.label,
+        usedPercent: win.usedPercent,
+        remainingPercent: win.remainingPercent,
+        resetsAt: win.resetsAt,
+        resetsAtMs,
+        resetsInMinutes,
+        offsetPercent,
+        status
+      });
+    }
+  }
+
+  entries.sort((a, b) => (
+    a.resetsAtMs !== b.resetsAtMs
+      ? a.resetsAtMs - b.resetsAtMs
+      : a.providerLabel.localeCompare(b.providerLabel)
+  ));
+  return entries;
+}
+
+function formatPeakHourWindow(startHour) {
+  const fmt = (h) => {
+    const normalized = ((h % 24) + 24) % 24;
+    if (normalized === 0) return '12 AM';
+    if (normalized < 12) return `${normalized} AM`;
+    if (normalized === 12) return '12 PM';
+    return `${normalized - 12} PM`;
+  };
+  return `${fmt(startHour)} – ${fmt(startHour + 3)}`;
+}
+
+function buildWeeklyCodingInsights(stats, history, options = {}) {
+  const nowMs = typeof options?.nowMs === 'number' && Number.isFinite(options.nowMs)
+    ? options.nowMs
+    : Date.now();
+  const timeZone = typeof options?.timeZone === 'string' ? options.timeZone : '';
+  const daily = Array.isArray(history?.daily) ? history.daily : [];
+  const last7 = daily.slice(-7);
+
+  let weekTokens = 0;
+  let weekCostUsd = 0;
+  let activeDays = 0;
+  const clientTotals = {};
+  const modelTotals = {};
+
+  for (const day of last7) {
+    if (!isPlainObject(day)) continue;
+    const tok = Number(day.tokens || 0);
+    const cost = Number(day.cost || 0);
+    if (Number.isFinite(tok) && tok > 0) {
+      weekTokens += Math.round(tok);
+      activeDays += 1;
+    }
+    if (Number.isFinite(cost) && cost > 0) {
+      weekCostUsd += cost;
+    }
+    if (isPlainObject(day.perClient)) {
+      for (const [k, v] of Object.entries(day.perClient)) {
+        const id = cleanText(k).toLowerCase() === 'antigravity-cli' ? 'antigravity' : cleanText(k).toLowerCase();
+        if (!id || UNSAFE_KEYS.has(id)) continue;
+        const tVal = Number(isPlainObject(v) ? v.tokens : v) || 0;
+        const cVal = Number(isPlainObject(v) ? v.cost : 0) || 0;
+        if (!clientTotals[id]) clientTotals[id] = { id, label: resolveToolLabel(id), tokens: 0, costUsd: 0 };
+        clientTotals[id].tokens += tVal;
+        clientTotals[id].costUsd += cVal;
+      }
+    }
+    if (isPlainObject(day.perModel)) {
+      for (const [k, v] of Object.entries(day.perModel)) {
+        const model = cleanText(k);
+        if (!model || UNSAFE_KEYS.has(model)) continue;
+        const tVal = Number(isPlainObject(v) ? v.tokens : v) || 0;
+        const cVal = Number(isPlainObject(v) ? v.cost : 0) || 0;
+        if (!modelTotals[model]) modelTotals[model] = { model, tokens: 0, costUsd: 0 };
+        modelTotals[model].tokens += tVal;
+        modelTotals[model].costUsd += cVal;
+      }
+    }
+  }
+
+  const weekPeriod = stats?.periods?.week || stats?.periods?.month || stats?.periods?.today || null;
+  if (weekTokens === 0 && weekPeriod) {
+    weekTokens = extractPeriodTokens(weekPeriod);
+    weekCostUsd = extractPeriodCost(weekPeriod);
+  }
+
+  const topTools = Object.values(clientTotals)
+    .filter((x) => x.tokens > 0 || x.costUsd > 0)
+    .sort((a, b) => b.tokens - a.tokens || b.costUsd - a.costUsd);
+  const topModels = Object.values(modelTotals)
+    .filter((x) => x.tokens > 0 || x.costUsd > 0)
+    .sort((a, b) => b.tokens - a.tokens || b.costUsd - a.costUsd);
+
+  const topTool = topTools[0] || aggregateTopTools(weekPeriod, 1)[0] || null;
+  const topModel = topModels[0] || aggregateTopModels(weekPeriod, 1)[0] || null;
+
+  // Estimate USD saved via prompt caching from cached read tokens vs uncached input rate.
+  const cacheSource = stats?.periods?.week || stats?.periods?.month || stats?.periods?.today || {};
+  const cacheReadTokens = Math.max(0, Number(cacheSource?.cacheRead || cacheSource?.cacheReadTokens || 0) || 0);
+  const inputTokens = Math.max(0, Number(cacheSource?.input || cacheSource?.inputTokens || 0) || 0);
+  const cacheDenom = inputTokens + cacheReadTokens;
+  const cacheHitRatePercent = cacheDenom > 0 ? round2((cacheReadTokens / cacheDenom) * 100) : 0;
+  // Standard prompt cache reads are ~90% cheaper than full input tokens. Estimate savings
+  // conservatively using a blended $/token rate bounded to realistic input pricing ($0.50–$6/1M).
+  const sourceCost = extractPeriodCost(cacheSource);
+  const sourceTotalTokens = extractPeriodTokens(cacheSource);
+  const uncachedTokens = Math.max(1, sourceTotalTokens - cacheReadTokens * 0.9);
+  const blendedPerToken = sourceCost > 0 && uncachedTokens > 0
+    ? Math.max(0.5e-6, Math.min(6e-6, sourceCost / uncachedTokens))
+    : 2.5e-6;
+  const estimatedCacheSavingsUsd = cacheReadTokens > 0
+    ? round4(cacheReadTokens * blendedPerToken * 0.9)
+    : 0;
+
+  // Compute Peak Coding Hours (3-hour sliding window across 24 local hours) from session timestamps.
+  const hourlyBuckets = new Array(24).fill(0);
+  const sessionSources = [
+    stats?.periods?.week?.sessions,
+    stats?.periods?.month?.sessions,
+    stats?.periods?.today?.sessions
+  ];
+  const seenSessions = new Set();
+  const sevenDaysAgoMs = nowMs - 7 * 86_400_000;
+  for (const map of sessionSources) {
+    if (!isPlainObject(map)) continue;
+    for (const [key, session] of Object.entries(map)) {
+      if (!isPlainObject(session) || seenSessions.has(key)) continue;
+      const rawTs = session.lastActivityAt || session.updatedAt || session.startedAt || session.timestamp;
+      const tsMs = typeof rawTs === 'number' ? rawTs : Date.parse(String(rawTs || ''));
+      if (!Number.isFinite(tsMs) || tsMs < sevenDaysAgoMs || tsMs > nowMs + 86_400_000) continue;
+      seenSessions.add(key);
+      const weight = Math.max(1, Number(session.totalTokens || session.tokens || 1) || 1);
+      const zoned = getZonedDateParts(tsMs, timeZone);
+      if (zoned.hour >= 0 && zoned.hour < 24) {
+        hourlyBuckets[zoned.hour] += weight;
+      }
+    }
+  }
+
+  let peakStartHour = -1;
+  let peakWindowWeight = 0;
+  for (let h = 0; h < 24; h += 1) {
+    const windowSum = hourlyBuckets[h] + hourlyBuckets[(h + 1) % 24] + hourlyBuckets[(h + 2) % 24];
+    if (windowSum > peakWindowWeight) {
+      peakWindowWeight = windowSum;
+      peakStartHour = h;
+    }
+  }
+
+  return {
+    weekTokens: Math.round(weekTokens),
+    weekCostUsd: round4(weekCostUsd),
+    activeDays,
+    topTool,
+    topModel,
+    cacheReadTokens: Math.round(cacheReadTokens),
+    cacheHitRatePercent,
+    estimatedCacheSavingsUsd,
+    peakStartHour,
+    peakHoursLabel: peakStartHour >= 0 ? formatPeakHourWindow(peakStartHour) : '',
+    hourlyBuckets
+  };
+}
+
 module.exports = {
   DEFAULT_MAX_HISTORY_ENTRIES,
   MAX_BUDGET_NOTIFIED_CYCLES,
   appendAlertHistory,
   buildDigestReport,
+  buildResetTimeline,
+  buildWeeklyCodingInsights,
   currentDigestKey,
   evaluateBudgetAlerts,
   findBestAccountPerProvider,

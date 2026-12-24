@@ -1,0 +1,46 @@
+name: Deploy Landing Page
+
+on:
+  push:
+    branches: ['main']
+    paths:
+      - 'docs/index.html'
+      - 'docs/assets/**'
+      - 'docs/screenshots/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare static site bundle
+        shell: bash
+        run: |
+          mkdir -p _pages/assets _pages/screenshots
+          cp docs/index.html _pages/index.html
+          cp -r docs/assets/* _pages/assets/
+          cp -r docs/screenshots/* _pages/screenshots/
+          touch _pages/.nojekyll
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: '_pages'
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

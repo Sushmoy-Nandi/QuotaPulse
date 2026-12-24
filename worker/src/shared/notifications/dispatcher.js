@@ -34,6 +34,7 @@ const {
   formatTestWebhookPayload
 } = require('./payload');
 const { createTelegramSender } = require('./telegram');
+const { buildAlertInlineKeyboard, buildReplyInlineKeyboard } = require('./telegramBot');
 const { createWebhookSender } = require('./webhook');
 
 function normalizeSecrets(secrets) {
@@ -258,7 +259,7 @@ function createNotificationDispatcher({
     }
   }
 
-  async function sendFormattedTelegram({ text, html, parseMode, photoUrl }, silentMode = false) {
+  async function sendFormattedTelegram({ text, html, parseMode, photoUrl, replyMarkup }, silentMode = false) {
     if (currentConfig.telegram.chatIds.length === 0) {
       return { ok: false, error: 'No Telegram chat IDs configured' };
     }
@@ -269,6 +270,7 @@ function createNotificationDispatcher({
         html,
         parseMode,
         photoUrl,
+        ...(replyMarkup ? { replyMarkup } : {}),
         disableNotification: Boolean(currentConfig.telegram.disableNotification || silentMode)
       });
       return { ok: Boolean(res?.ok), error: res?.ok ? '' : String(res?.error || 'Telegram delivery failed') };
@@ -303,7 +305,12 @@ function createNotificationDispatcher({
   }
 
   async function runTelegramChannel(event, silentMode = false) {
-    return sendFormattedTelegram(formatResetTelegramMessage(event, currentFormatOptions()), silentMode);
+    const opts = currentFormatOptions();
+    const formatted = formatResetTelegramMessage(event, opts);
+    const replyMarkup = currentConfig.telegram.commandsEnabled
+      ? buildAlertInlineKeyboard(event, { locale: opts.language === 'auto' ? opts.appLocale : opts.language })
+      : null;
+    return sendFormattedTelegram(replyMarkup ? { ...formatted, replyMarkup } : formatted, silentMode);
   }
 
   async function runWebhookChannel(event) {
@@ -616,7 +623,15 @@ function createNotificationDispatcher({
       const taskPromise = channel === 'email'
         ? sendFormattedEmail(formatDigestEmail(report, fmtOpts))
         : (channel === 'telegram'
-          ? sendFormattedTelegram(formatDigestTelegramMessage(report, fmtOpts), silentMode)
+          ? sendFormattedTelegram(
+            currentConfig.telegram.commandsEnabled
+              ? {
+                ...formatDigestTelegramMessage(report, fmtOpts),
+                replyMarkup: buildReplyInlineKeyboard('today', fmtOpts.language === 'auto' ? fmtOpts.appLocale : fmtOpts.language)
+              }
+              : formatDigestTelegramMessage(report, fmtOpts),
+            silentMode
+          )
           : sendFormattedWebhook(formatDigestWebhookPayload(report, fmtOpts)));
       tasks.push(
         taskPromise.then((res) => {

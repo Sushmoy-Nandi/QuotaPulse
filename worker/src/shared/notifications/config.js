@@ -124,6 +124,9 @@ const BLOCKED_WEBHOOK_HOSTS = new Set([
   'metadata.google.internal',
   'metadata.goog',
   'metadata.azure.internal',
+  'metadata.tencentyun.com',
+  'metadata.digitalocean.com',
+  'metadata.packet.net',
   'instance-data'
 ]);
 const LOCAL_PART_RE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+$/;

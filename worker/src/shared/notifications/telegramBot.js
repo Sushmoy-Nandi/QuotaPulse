@@ -56,6 +56,152 @@ const PROVIDER_TOKEN_RE = /^[a-z0-9._-]{1,64}$/;
 const SECRET_TOKEN_RE = /^[A-Za-z0-9_-]{1,256}$/;
 const COMMAND_RE = /^\/([a-zA-Z0-9_]+)(?:@[A-Za-z0-9_]+)?(?:\s+([\s\S]*))?$/;
 
+const BOT_BUTTON_LABELS = Object.freeze({
+  en: Object.freeze({
+    status: '📊 Status',
+    today: '🪙 Today',
+    next: '⏳ Next Resets',
+    refresh: '🔄 Refresh',
+    mute2h: '🔇 Mute 2h',
+    unmuteAll: '🔔 Unmute All',
+    bestPrefix: '⭐ Best',
+    left: 'left'
+  }),
+  bn: Object.freeze({
+    status: '📊 স্ট্যাটাস',
+    today: '🪙 আজকের খরচ',
+    next: '⏳ পরবর্তী রিসেট',
+    refresh: '🔄 রিফ্রেশ',
+    mute2h: '🔇 ২ ঘণ্টা মিউট',
+    unmuteAll: '🔔 সব আনমিউট',
+    bestPrefix: '⭐ সেরা',
+    left: 'বাকি'
+  }),
+  'zh-TW': Object.freeze({
+    status: '📊 額度狀態',
+    today: '🪙 今日用量',
+    next: '⏳ 重置倒數',
+    refresh: '🔄 重新整理',
+    mute2h: '🔇 靜音 2h',
+    unmuteAll: '🔔 取消全部靜音',
+    bestPrefix: '⭐ 推薦',
+    left: '剩餘'
+  }),
+  'zh-CN': Object.freeze({
+    status: '📊 额度状态',
+    today: '🪙 今日用量',
+    next: '⏳ 重置倒计时',
+    refresh: '🔄 刷新',
+    mute2h: '🔇 静音 2h',
+    unmuteAll: '🔔 取消全部静音',
+    bestPrefix: '⭐ 推荐',
+    left: '剩余'
+  }),
+  ja: Object.freeze({
+    status: '📊 ステータス',
+    today: '🪙 本日の利用',
+    next: '⏳ 次回リセット',
+    refresh: '🔄 更新',
+    mute2h: '🔇 2時間ミュート',
+    unmuteAll: '🔔 ミュート解除',
+    bestPrefix: '⭐ おすすめ',
+    left: '残り'
+  }),
+  ko: Object.freeze({
+    status: '📊 상태',
+    today: '🪙 오늘 사용량',
+    next: '⏳ 다음 초기화',
+    refresh: '🔄 새로고침',
+    mute2h: '🔇 2시간 음소거',
+    unmuteAll: '🔔 모두 해제',
+    bestPrefix: '⭐ 추천',
+    left: '남음'
+  })
+});
+
+function buttonLabelsFor(locale) {
+  const resolved = resolveNotificationLanguage(locale);
+  return BOT_BUTTON_LABELS[resolved] || BOT_BUTTON_LABELS.en;
+}
+
+function clampButtonText(text, maxLen = 48) {
+  const s = cleanText(text);
+  return s.length > maxLen ? `${s.slice(0, maxLen - 1)}…` : s;
+}
+
+function buildAlertInlineKeyboard(event, { locale = 'en' } = {}) {
+  const labels = buttonLabelsFor(locale);
+  const rows = [];
+  const bestAlt = isPlainObject(event?.bestAlternate) ? event.bestAlternate : null;
+  if (bestAlt && cleanText(bestAlt.accountDisplay)) {
+    const remStr = Number.isFinite(Number(bestAlt.remainingPercent))
+      ? ` (${formatPercent(Number(bestAlt.remainingPercent))} ${labels.left})`
+      : '';
+    rows.push([
+      {
+        text: clampButtonText(`${labels.bestPrefix}: ${cleanText(bestAlt.accountDisplay)}${remStr}`, 56),
+        callback_data: 'cmd:status'
+      }
+    ]);
+  }
+
+  const providerId = resolveProviderId(event?.provider);
+  const actionRow = [
+    { text: labels.status, callback_data: 'cmd:status' },
+    { text: labels.next, callback_data: 'cmd:next' }
+  ];
+  if (providerId && providerId !== 'quotapulse') {
+    actionRow.push({
+      text: labels.mute2h,
+      callback_data: `mute:${providerId}:2h`.slice(0, 64)
+    });
+  } else {
+    actionRow.push({ text: labels.today, callback_data: 'cmd:today' });
+  }
+  rows.push(actionRow);
+  return { inline_keyboard: rows };
+}
+
+function buildReplyInlineKeyboard(command, locale = 'en', { hasMutes = false } = {}) {
+  const labels = buttonLabelsFor(locale);
+  const refreshCmd = (command === 'today' || command === 'next' || command === 'status')
+    ? command
+    : 'status';
+  const rows = [
+    [
+      { text: labels.refresh, callback_data: `cmd:${refreshCmd}` },
+      { text: labels.status, callback_data: 'cmd:status' }
+    ],
+    [
+      { text: labels.today, callback_data: 'cmd:today' },
+      { text: labels.next, callback_data: 'cmd:next' }
+    ]
+  ];
+  if (hasMutes) {
+    rows.push([{ text: labels.unmuteAll, callback_data: 'unmute:all' }]);
+  }
+  return { inline_keyboard: rows };
+}
+
+function commandTextFromCallbackData(rawData) {
+  const data = cleanText(rawData);
+  if (!data || data.length > 64) return '';
+  if (data === 'cmd:status') return '/status';
+  if (data === 'cmd:today') return '/today';
+  if (data === 'cmd:next') return '/next';
+  if (data === 'cmd:help') return '/help';
+  if (data === 'unmute:all') return '/unmute all';
+  const muteMatch = /^mute:([a-z0-9._-]{1,40})(?::(\d{1,3}[mhd]))?$/i.exec(data);
+  if (muteMatch) {
+    return `/mute ${muteMatch[1]} ${muteMatch[2] || '2h'}`;
+  }
+  const unmuteMatch = /^unmute:([a-z0-9._-]{1,40})$/i.exec(data);
+  if (unmuteMatch) {
+    return `/unmute ${unmuteMatch[1]}`;
+  }
+  return '';
+}
+
 function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
@@ -355,11 +501,17 @@ function handleTelegramWebhookUpdate(update, {
   muteUntilByProvider = {},
   nowMs = Date.now()
 } = {}) {
-  const message = isPlainObject(update?.message)
-    ? update.message
-    : (isPlainObject(update?.channel_post) ? update.channel_post : null);
+  const callbackQuery = isPlainObject(update?.callback_query) ? update.callback_query : null;
+  const callbackQueryId = cleanText(callbackQuery?.id);
+  const message = callbackQuery && isPlainObject(callbackQuery.message)
+    ? callbackQuery.message
+    : (isPlainObject(update?.message)
+      ? update.message
+      : (isPlainObject(update?.channel_post) ? update.channel_post : null));
   const chat = isPlainObject(message?.chat) ? message.chat : null;
-  const text = typeof message?.text === 'string' ? message.text.trim() : '';
+  const text = callbackQuery
+    ? commandTextFromCallbackData(callbackQuery.data)
+    : (typeof message?.text === 'string' ? message.text.trim() : '');
 
   if (!message || !chat || !text || !text.startsWith('/')) {
     return { handled: false, authorized: false };
@@ -387,6 +539,7 @@ function handleTelegramWebhookUpdate(update, {
 
   let replyHtml;
   let replyText;
+  let callbackToast = '';
 
   if (command === 'start' || command === 'help') {
     replyHtml = `🤖 <b>${escapeHtml(msg.botHelpTitle)}</b>\n━━━━━━━━━━━━━━━━━━\n${escapeHtml(msg.botHelpBody)}`;
@@ -395,14 +548,17 @@ function handleTelegramWebhookUpdate(update, {
     const out = formatStatusReply(effectiveLimits, normalizedConfig, nextMuteUntilByProvider, msg, safeNowMs);
     replyHtml = out.html;
     replyText = out.text;
+    callbackToast = msg.botStatusTitle;
   } else if (command === 'today') {
     const out = formatTodayReply(stats, effectiveLimits, normalizedConfig, msg, safeNowMs);
     replyHtml = out.html;
     replyText = out.text;
+    callbackToast = msg.botTodayTitle;
   } else if (command === 'next') {
     const out = formatNextReply(effectiveLimits, normalizedConfig, msg, safeNowMs);
     replyHtml = out.html;
     replyText = out.text;
+    callbackToast = msg.botNextTitle;
   } else if (command === 'mute') {
     const providerId = resolveProviderId(args[0]);
     const duration = parseMuteDuration(args[1]);
@@ -417,6 +573,7 @@ function handleTelegramWebhookUpdate(update, {
       });
       replyHtml = `🔇 ${escapeHtml(line)}`;
       replyText = line;
+      callbackToast = line;
     }
   } else if (command === 'unmute') {
     const rawTarget = cleanText(args[0]).toLowerCase();
@@ -429,6 +586,7 @@ function handleTelegramWebhookUpdate(update, {
       }
       replyHtml = `🔔 ${escapeHtml(msg.botUnmuteAllSuccess)}`;
       replyText = msg.botUnmuteAllSuccess;
+      callbackToast = msg.botUnmuteAllSuccess;
     } else {
       const providerId = resolveProviderId(rawTarget);
       if (!providerId) {
@@ -441,6 +599,7 @@ function handleTelegramWebhookUpdate(update, {
         });
         replyHtml = `🔔 ${escapeHtml(line)}`;
         replyText = line;
+        callbackToast = line;
       }
     }
   } else {
@@ -448,6 +607,9 @@ function handleTelegramWebhookUpdate(update, {
     replyHtml = `❓ ${escapeHtml(line)}`;
     replyText = line;
   }
+
+  const hasMutes = Object.keys(nextMuteUntilByProvider).length > 0;
+  const replyMarkup = buildReplyInlineKeyboard(command, locale, { hasMutes });
 
   return {
     handled: true,
@@ -457,6 +619,8 @@ function handleTelegramWebhookUpdate(update, {
     replyHtml,
     replyText,
     parseMode: 'HTML',
+    replyMarkup,
+    ...(callbackQueryId ? { callbackQueryId, callbackToast: callbackToast.slice(0, 180) } : {}),
     nextMuteUntilByProvider
   };
 }
@@ -635,7 +799,7 @@ async function registerTelegramBotWebhook({
   const webhookRes = await callTelegramMethod('setWebhook', {
     url: webhookCheck.url,
     ...(cleanSecret ? { secret_token: cleanSecret } : {}),
-    allowed_updates: ['message']
+    allowed_updates: ['message', 'callback_query']
   });
 
   if (!webhookRes.ok) {
@@ -663,8 +827,59 @@ async function registerTelegramBotWebhook({
   };
 }
 
+async function answerTelegramCallbackQuery({
+  fetch: fetchOpt,
+  botToken = '',
+  callbackQueryId = '',
+  text = '',
+  apiBaseUrl = '',
+  timeoutMs = DEFAULT_TIMEOUT_MS
+} = {}) {
+  const fetchImpl = fetchOpt || (typeof globalThis.fetch === 'function' ? globalThis.fetch : null);
+  const token = cleanText(botToken);
+  const queryId = cleanText(callbackQueryId);
+  if (!fetchImpl || !token || !queryId || !validateTelegramBotToken(token)) {
+    return { ok: false, status: 0 };
+  }
+  let base = DEFAULT_TELEGRAM_API_BASE;
+  if (typeof apiBaseUrl === 'string' && apiBaseUrl.trim()) {
+    const baseCheck = validateWebhookUrl(apiBaseUrl);
+    if (!baseCheck.ok) return { ok: false, status: 0 };
+    base = baseCheck.url.replace(/\/+$/, '');
+  }
+  const effectiveTimeoutMs = Number.isFinite(timeoutMs) && timeoutMs > 0
+    ? Math.floor(timeoutMs)
+    : DEFAULT_TIMEOUT_MS;
+  const { signal, cleanup } = createTimeoutSignal(effectiveTimeoutMs);
+  try {
+    const response = await fetchImpl(`${base}/bot${token}/answerCallbackQuery`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'QuotaPulse'
+      },
+      body: JSON.stringify({
+        callback_query_id: queryId,
+        ...(cleanText(text) ? { text: cleanText(text).slice(0, 180) } : {})
+      }),
+      credentials: 'omit',
+      redirect: 'error',
+      ...(signal ? { signal } : {})
+    });
+    const status = Number(response?.status || 0);
+    return { ok: Boolean(response?.ok) || (status >= 200 && status < 300), status };
+  } catch (_) {
+    return { ok: false, status: 0 };
+  } finally {
+    cleanup();
+  }
+}
+
 module.exports = {
   TELEGRAM_BOT_COMMANDS,
+  answerTelegramCallbackQuery,
+  buildAlertInlineKeyboard,
+  buildReplyInlineKeyboard,
   handleTelegramWebhookUpdate,
   registerTelegramBotWebhook
 };

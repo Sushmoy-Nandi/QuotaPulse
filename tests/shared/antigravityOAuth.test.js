@@ -136,7 +136,7 @@ test('parseClientFromText pairs distinct client IDs and secrets cleanly', () => 
   `);
   assert.deepEqual(client, {
     clientId: firstClient.clientId,
-    clientSecret: secondClient.clientSecret
+    clientSecret: firstClient.clientSecret
   });
 });
 

@@ -81,6 +81,22 @@
         <div id="dashHeatmap" class="dash-heatmap-wrap"></div>
       </div>
       <div id="dashBreakdown" class="dash-breakdown"></div>
+      <div id="dashInsightsGrid" class="dash-insights-grid">
+        <div class="dash-insight-panel">
+          <div class="dash-insight-head">
+            <div class="dash-breakdown-title" data-i18n="dashboard.timeline.title">Next 24h Reset Timeline</div>
+            <span id="dashTimelineCount" class="dash-insight-meta"></span>
+          </div>
+          <div id="dashResetTimeline" class="dash-timeline-list"></div>
+        </div>
+        <div class="dash-insight-panel">
+          <div class="dash-insight-head">
+            <div class="dash-breakdown-title" data-i18n="dashboard.insights.title">Weekly Coding Insights</div>
+            <span class="dash-insight-meta" data-i18n="dashboard.insights.last7d">Last 7 days</span>
+          </div>
+          <div id="dashWeeklyInsights" class="dash-insights-body"></div>
+        </div>
+      </div>
     </section>
 
     <div id="dashEmpty" class="dash-empty hidden" data-i18n="dashboard.empty">No usage history yet</div>

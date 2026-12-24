@@ -1,0 +1,751 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>QuotaPulse — Live AI Token, Cost &amp; Quota Monitor</title>
+  <meta name="description" content="Local-first desktop monitor and 24/7 cloud hub for 40+ AI coding tools with Telegram inline bot commands, Mobile PWA, reset timelines, and weekly insights." />
+  <meta name="theme-color" content="#0e0f12" />
+  <link rel="icon" type="image/png" href="assets/quotapulse-logo.png" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+
+    :root {
+      color-scheme: dark;
+      --bg: #0e0f12;
+      --surface: #16181e;
+      --surface-sunken: #111318;
+      --surface-raised: #1d2029;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.15);
+      --text: #f2f3f5;
+      --text-secondary: #a1a6b3;
+      --text-muted: #747987;
+      --accent: #e07a5f;
+      --accent-hover: #ea886e;
+      --accent-soft: rgba(224, 122, 95, 0.14);
+      --accent-border: rgba(224, 122, 95, 0.35);
+      --green: #4ade80;
+      --green-soft: rgba(34, 197, 94, 0.14);
+      --shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+      --radius-sm: 8px;
+      --radius-md: 14px;
+      --radius-lg: 20px;
+      --font-sans: "Instrument Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg: #f6f4f0;
+      --surface: #ffffff;
+      --surface-sunken: #edeae3;
+      --surface-raised: #f9f8f5;
+      --border: rgba(20, 22, 26, 0.09);
+      --border-strong: rgba(20, 22, 26, 0.18);
+      --text: #16181d;
+      --text-secondary: #4e5360;
+      --text-muted: #6c7280;
+      --accent: #c95d42;
+      --accent-hover: #b64e34;
+      --accent-soft: rgba(201, 93, 66, 0.1);
+      --accent-border: rgba(201, 93, 66, 0.3);
+      --green: #15803d;
+      --green-soft: rgba(21, 128, 61, 0.1);
+      --shadow: 0 18px 48px rgba(22, 24, 29, 0.09);
+    }
+
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+    /* Nav */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      background: color-mix(in srgb, var(--bg) 86%, transparent);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+    .brand img { width: 28px; height: 28px; border-radius: 7px; }
+    .version-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
+    .nav-links a:hover { color: var(--text); }
+    .nav-actions { display: flex; align-items: center; gap: 10px; }
+    .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .btn-ghost:hover { background: var(--surface-raised); }
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 44px;
+      padding: 0 20px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--accent-border);
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 600;
+      transition: background-color 140ms ease, transform 120ms ease;
+    }
+    :root[data-theme="dark"] .btn-primary { color: #121317; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-primary:active { transform: scale(0.99); }
+    .btn-primary.sm { height: 36px; padding: 0 14px; font-size: 13px; }
+
+    /* Container & Sections */
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+    section { padding: 64px 0; }
+    .section-eyebrow {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+      margin-bottom: 10px;
+      letter-spacing: 0.02em;
+    }
+    .section-title {
+      margin: 0 0 12px;
+      font-size: clamp(24px, 3.2vw, 34px);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.18;
+    }
+    .section-lead {
+      margin: 0 0 28px;
+      max-width: 640px;
+      color: var(--text-secondary);
+      font-size: 15.5px;
+    }
+
+    /* Hero */
+    .hero { padding: 72px 0 44px; text-align: center; }
+    .hero-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      margin-bottom: 22px;
+    }
+    .hero-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+    .hero h1 {
+      margin: 0 auto 18px;
+      max-width: 820px;
+      font-size: clamp(34px, 5.4vw, 56px);
+      font-weight: 750;
+      letter-spacing: -0.035em;
+      line-height: 1.08;
+    }
+    .hero-sub {
+      margin: 0 auto 30px;
+      max-width: 650px;
+      font-size: clamp(15.5px, 2vw, 18px);
+      color: var(--text-secondary);
+    }
+    .hero-cta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .hero-sublinks {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px 16px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin-bottom: 42px;
+    }
+    .hero-sublinks a { text-decoration: underline; text-underline-offset: 3px; }
+    .hero-sublinks a:hover { color: var(--text); }
+
+    /* Screenshot Stage */
+    .stage-card {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 16px;
+      box-shadow: var(--shadow);
+    }
+    .stage-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 12px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .stage-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+    .stage-tab {
+      border: 1px solid var(--border);
+      background: var(--surface-sunken);
+      color: var(--text-secondary);
+      border-radius: 7px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      font-weight: 500;
+    }
+    .stage-tab.active {
+      background: var(--surface-raised);
+      border-color: var(--accent-border);
+      color: var(--text);
+    }
+    .stage-img-wrap {
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--surface-sunken);
+      border: 1px solid var(--border);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 260px;
+    }
+    .stage-img-wrap img {
+      display: block;
+      max-width: 100%;
+      max-height: 540px;
+      width: auto;
+      height: auto;
+    }
+    .widget-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 18px;
+    }
+    .widget-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      text-align: center;
+    }
+    .widget-card img {
+      width: 100%;
+      max-width: 220px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      margin-bottom: 10px;
+    }
+    .widget-card strong { display: block; font-size: 13px; margin-bottom: 2px; }
+    .widget-card span { font-size: 12px; color: var(--text-muted); }
+
+    /* AI Agent Prompt Box */
+    .agent-box {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 28px;
+      box-shadow: var(--shadow);
+    }
+    .agent-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    .agent-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .chip {
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-sunken);
+      color: var(--text-secondary);
+    }
+    .prompt-pre {
+      margin: 0;
+      padding: 18px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--surface-sunken);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      overflow-x: auto;
+    }
+    .copy-feedback {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--green);
+      margin-left: 10px;
+    }
+
+    /* Bento Feature Grid */
+    .bento {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .feature-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .feature-kicker {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+    .feature-card h3 {
+      margin: 0;
+      font-size: 16.5px;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+    }
+    .feature-card p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
+
+    /* CLI Preview */
+    .cli-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      gap: 18px;
+      align-items: stretch;
+    }
+    .terminal {
+      background: #0b0c10;
+      color: #e6e8ee;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 18px 20px;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      line-height: 1.65;
+      overflow-x: auto;
+    }
+    .t-dim { color: #7a8090; }
+    .t-acc { color: #e07a5f; font-weight: 600; }
+    .t-grn { color: #4ade80; }
+    .t-ylw { color: #facc15; }
+    .t-red { color: #f87171; }
+    .t-cyn { color: #38bdf8; }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 32px 0 48px;
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 18px; }
+    .footer-links a:hover { color: var(--text); }
+
+    @media (max-width: 900px) {
+      .nav-links { display: none; }
+      .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .widget-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .cli-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 600px) {
+      section { padding: 44px 0; }
+      .bento { grid-template-columns: minmax(0, 1fr); }
+      .widget-strip { grid-template-columns: minmax(0, 1fr); }
+      .agent-box { padding: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="nav">
+    <div class="nav-inner">
+      <a class="brand" href="#top">
+        <img src="assets/quotapulse-logo.png" alt="QuotaPulse" />
+        <span>QuotaPulse</span>
+        <span class="version-badge mono">v0.66.0</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#screenshots">Screenshots</a>
+        <a href="#agent-setup">Setup with AI Agent</a>
+        <a href="#features">Features</a>
+        <a href="#cli-cloud">CLI &amp; Cloud</a>
+        <a href="https://github.com/Sushmoy-Nandi/QuotaPulse" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+      <div class="nav-actions">
+        <button id="themeToggleBtn" class="btn-ghost" type="button" aria-label="Toggle theme">Porcelain Light</button>
+        <a id="navDownloadBtn" class="btn-primary sm" href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.66.0">Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="wrap">
+        <div class="hero-pill">
+          <span class="hero-dot" aria-hidden="true"></span>
+          <span>Open source &middot; Local-first &middot; Windows, macOS &amp; Linux</span>
+        </div>
+        <h1>Every AI token, spend &amp; quota window — in one instrument.</h1>
+        <p class="hero-sub">
+          Track 40+ AI coding tools locally, get instant Telegram, Discord, Slack &amp; Email alerts with 1-tap actions, and monitor all devices 24/7 from your phone PWA.
+        </p>
+
+        <div class="hero-cta">
+          <a id="heroDownloadBtn" class="btn-primary" href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.0/QuotaPulse-Setup-0.66.0.exe">
+            <span id="heroDownloadLabel">Download QuotaPulse v0.66.0</span>
+          </a>
+          <a class="btn-ghost" style="height:44px;padding:0 18px;" href="#agent-setup">Setup with AI Agent</a>
+          <a class="btn-ghost" style="height:44px;padding:0 18px;" href="https://github.com/Sushmoy-Nandi/QuotaPulse" target="_blank" rel="noopener noreferrer">View on GitHub</a>
+        </div>
+
+        <div class="hero-sublinks mono">
+          <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.0/QuotaPulse-Setup-0.66.0.exe">Windows Installer</a>
+          <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.0/QuotaPulse-0.66.0.exe">Windows Portable</a>
+          <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.0/QuotaPulse-0.66.0-arm64.dmg">macOS Apple Silicon</a>
+          <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.0/QuotaPulse-0.66.0-x64.dmg">macOS Intel</a>
+          <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.66.0/QuotaPulse-0.66.0.AppImage">Linux AppImage</a>
+        </div>
+
+        <div id="screenshots" class="stage-card">
+          <div class="stage-toolbar">
+            <div class="stage-tabs" role="tablist">
+              <button class="stage-tab active" type="button" data-shot="overview-dark">Overview (Studio Graphite)</button>
+              <button class="stage-tab" type="button" data-shot="overview-light">Overview (Porcelain Light)</button>
+              <button class="stage-tab" type="button" data-shot="trends-dark">Trends &amp; K-Line</button>
+            </div>
+            <span class="mono" style="font-size:12px;color:var(--text-muted);">Press Ctrl+Shift+Q anywhere to toggle</span>
+          </div>
+          <div class="stage-img-wrap">
+            <img id="stageImage" src="screenshots/dashboard-overview-dark.png" alt="QuotaPulse Usage Dashboard" />
+          </div>
+        </div>
+
+        <div class="widget-strip">
+          <div class="widget-card">
+            <img src="screenshots/widget-home-dark.png" alt="Desktop Widget Studio Graphite" loading="lazy" />
+            <strong>Studio Graphite</strong>
+            <span>Live totals &amp; activity heatmap</span>
+          </div>
+          <div class="widget-card">
+            <img src="screenshots/widget-home-light.png" alt="Desktop Widget Porcelain Light" loading="lazy" />
+            <strong>Porcelain Light</strong>
+            <span>AA-calibrated daylight theme</span>
+          </div>
+          <div class="widget-card">
+            <img src="screenshots/widget-limits-dark.png" alt="AI Tool Limits" loading="lazy" />
+            <strong>Multi-Account Limits</strong>
+            <span>Best Available badge &amp; resets</span>
+          </div>
+          <div class="widget-card">
+            <img src="screenshots/widget-settings-notif-dark.png" alt="Notifications Studio" loading="lazy" />
+            <strong>Notifications Studio</strong>
+            <span>6 languages, logos &amp; colors</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="agent-setup">
+      <div class="wrap">
+        <div class="agent-box">
+          <div class="agent-head">
+            <div>
+              <div class="section-eyebrow">ZERO-FRICTION SETUP</div>
+              <h2 class="section-title" style="margin-bottom:6px;">Setup with Your AI Coding Agent</h2>
+              <p style="margin:0;color:var(--text-secondary);font-size:14.5px;max-width:620px;">
+                Copy this prompt into your AI coding agent — it will install QuotaPulse, configure Telegram/Discord/Slack/Email alerts, and optionally deploy your own free 24/7 Cloudflare Worker Hub + Mobile PWA.
+              </p>
+              <div class="agent-badges">
+                <span class="chip">Cursor</span>
+                <span class="chip">OpenAI Codex</span>
+                <span class="chip">Claude Code</span>
+                <span class="chip">Antigravity</span>
+                <span class="chip">Windsurf</span>
+                <span class="chip">GitHub Copilot</span>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;">
+              <button id="copyPromptBtn" class="btn-primary" type="button">Copy Agent Prompt</button>
+              <span id="copyFeedback" class="copy-feedback" aria-live="polite"></span>
+            </div>
+          </div>
+
+          <pre id="agentPromptText" class="prompt-pre">Help me set up QuotaPulse (https://github.com/Sushmoy-Nandi/QuotaPulse) on my machine.
+
+First, ask me one quick question to pick my setup mode:
+1. Desktop App only (fastest — download installer or run locally)
+2. Desktop App + Alerts (Telegram, Discord, Slack, Email, or Desktop notifications)
+3. Full 24/7 Cloud Setup (Desktop App + free Cloudflare Worker Hub + 24/7 alerts when PC is off + interactive Telegram bot with 1-tap inline buttons /status /today /next /mute + Mobile Web Dashboard PWA)
+
+Then execute my chosen mode step by step:
+- Detect my OS (Windows/macOS/Linux) and check whether I want the pre-built release from https://github.com/Sushmoy-Nandi/QuotaPulse/releases/latest or to clone and run from source (requires Node.js >= 22.15.0: `git clone https://github.com/Sushmoy-Nandi/QuotaPulse.git && cd QuotaPulse && npm install && npm start`).
+- If I want alerts, guide me through choosing channels (Telegram via @BotFather + Chat ID, Discord/Slack webhook URL, or Email SMTP/Resend), language (English, Bangla, Traditional/Simplified Chinese, Japanese, Korean), time zone, custom status colors, quiet hours, and daily/monthly budget caps.
+- If I choose Full 24/7 Cloud Setup:
+  1. In `worker/`, install dependencies and run `npx wrangler login` and `npx wrangler deploy`.
+  2. Generate a strong random shared secret (32-byte hex) and store it via `npx wrangler secret put TOKEN_MONITOR_SECRET`.
+  3. Store only opted-in notification secrets via `npx wrangler secret put` (`TOKEN_MONITOR_TELEGRAM_BOT_TOKEN`, `TOKEN_MONITOR_EMAIL_API_KEY`, or `TOKEN_MONITOR_WEBHOOK_BEARER_TOKEN`). Never write or commit secrets to tracked files.
+  4. Verify `GET &lt;worker-url&gt;/health` returns HTTP 200 and share my Mobile PWA URL (`&lt;worker-url&gt;/`).
+  5. Guide me to connect Settings -> Multi-device Sync, enable interactive Telegram bot commands, click "Activate bot commands on Hub", and test `/status` and inline action buttons.</pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="wrap">
+        <div class="section-eyebrow">BUILT FOR MULTI-AGENT WORKFLOWS</div>
+        <h2 class="section-title">Everything you need to stay ahead of rate limits.</h2>
+        <p class="section-lead">
+          Designed as a quiet desktop instrument — no cloud lock-in, no prompt scraping, and direct in-app auto-updates across Windows, macOS, and Linux.
+        </p>
+
+        <div class="bento">
+          <article class="feature-card">
+            <span class="feature-kicker">40+ AI TOOLS</span>
+            <h3>Live Tokens, Spend &amp; Multi-Account Quotas</h3>
+            <p>Auto-detects Claude Code, Codex, Antigravity (Gemini + Claude/GPT), Cursor, Copilot, OpenCode, DeepSeek, Kimi, Zed, OpenRouter, and custom New API endpoints.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-kicker">INTERACTIVE TELEGRAM BOT</span>
+            <h3>1-Tap Inline Action Buttons &amp; Best Account</h3>
+            <p>Color-coded, provider-branded alerts in 6 languages (including বাংলা). When a quota hits 100%, alerts highlight your Best Available backup account with instant Status, Next, and Mute 2h buttons.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-kicker">MOBILE PWA V2</span>
+            <h3>24/7 Cloud Dashboard &amp; Remote Controls</h3>
+            <p>Deploy the included Cloudflare Worker for free. Monitor live quotas, 7-day charts, 24h reset timelines, toggle Quiet Hours, mute providers, and trigger summaries from your phone in English or বাংলা.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-kicker">PLANNING &amp; ANALYTICS</span>
+            <h3>24h Reset Timeline &amp; Weekly Coding Insights</h3>
+            <p>See every upcoming reset across the next 24 hours on a visual timeline, track estimated USD saved by prompt caching, and view your peak coding hours sparkline.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-kicker">KEYBOARD &amp; TERMINAL</span>
+            <h3>Global Hotkey &amp; <span class="mono">quotapulse status</span> CLI</h3>
+            <p>Hit <span class="mono">Ctrl+Shift+Q</span> from any IDE to pop QuotaPulse open in 1 second, or run <span class="mono">quotapulse status --compact</span> in your terminal, tmux, or shell prompt.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-kicker">SECURITY HARDENED</span>
+            <h3>Local-First Privacy &amp; Constant-Time Auth</h3>
+            <p>Credentials stay in your OS encrypted store. Worker webhooks enforce constant-time SHA-256 secret tokens, strict Chat ID allowlists, CSP headers, and zero prompt uploads.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="cli-cloud">
+      <div class="wrap">
+        <div class="section-eyebrow">TERMINAL &amp; SELF-HOSTED CLOUD</div>
+        <h2 class="section-title">Instant terminal telemetry. Free 24/7 cloud sync.</h2>
+        <div class="cli-grid">
+          <div class="terminal" aria-label="Terminal CLI output example">
+            <div><span class="t-dim">$</span> quotapulse status</div>
+            <div><span class="t-acc">QuotaPulse</span> <span class="t-dim">v0.66.0 (local-cache)</span></div>
+            <div>Today: <span class="t-cyn">72.42M</span> &middot; <span class="t-grn">$30.76</span>&nbsp;&nbsp;&nbsp;Month: <span class="t-cyn">1.07B</span> &middot; <span class="t-grn">$491.10</span></div>
+            <div style="margin-top:10px;font-weight:600;">Live AI Quotas</div>
+            <div>&nbsp;&nbsp;<span class="t-grn">██████░░░░ 55.5%</span> <span class="t-dim">used</span> (44.5% left)&nbsp;&nbsp;Antigravity — Gemini 5-hour <span class="t-grn">★ Best</span></div>
+            <div>&nbsp;&nbsp;<span class="t-red">██████████ 100%</span> <span class="t-dim">used</span> (0% left)&nbsp;&nbsp;&nbsp;&nbsp;Antigravity — Claude/GPT 5-hour</div>
+            <div>&nbsp;&nbsp;<span class="t-grn">██░░░░░░░░ 17%</span> <span class="t-dim">used</span> (83% left)&nbsp;&nbsp;&nbsp;&nbsp;Codex — weekly <span class="t-dim">&middot; resets in 5d 8h</span></div>
+            <div style="margin-top:12px;"><span class="t-dim">$</span> quotapulse status --compact</div>
+            <div>QP 72.42M ($30.76) | Antigravity 45% | Codex 83% | Cursor 100%</div>
+          </div>
+
+          <div class="feature-card" style="justify-content:space-between;">
+            <div>
+              <span class="feature-kicker">CLOUDFLARE WORKER HUB</span>
+              <h3 style="margin-bottom:8px;">Deploy Your Private 24/7 Hub in 5 Commands</h3>
+              <pre class="prompt-pre" style="font-size:12px;padding:14px;">cd worker &amp;&amp; npm install
+npx wrangler login
+npx wrangler deploy
+npx wrangler secret put TOKEN_MONITOR_SECRET
+npx wrangler secret put TOKEN_MONITOR_TELEGRAM_BOT_TOKEN</pre>
+            </div>
+            <p style="font-size:13px;color:var(--text-secondary);">
+              Then connect your Worker URL in <strong>Settings &rarr; Multi-device Sync</strong> and click <strong>Activate bot commands on Hub</strong> for 24/7 alerts, inline bot buttons, and your installable Mobile PWA.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <div><strong>QuotaPulse</strong> &middot; MIT License &middot; Built by Sushmoy Nandi</div>
+      <div class="footer-links">
+        <a href="https://github.com/Sushmoy-Nandi/QuotaPulse" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/blob/main/README.md" target="_blank" rel="noopener noreferrer">Documentation</a>
+        <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var VERSION = '0.66.0';
+      var BASE = 'https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v' + VERSION + '/';
+      var DOWNLOADS = {
+        win: { label: 'Download for Windows (.exe)', url: BASE + 'QuotaPulse-Setup-' + VERSION + '.exe' },
+        macArm: { label: 'Download for macOS (Apple Silicon)', url: BASE + 'QuotaPulse-' + VERSION + '-arm64.dmg' },
+        macIntel: { label: 'Download for macOS (Intel)', url: BASE + 'QuotaPulse-' + VERSION + '-x64.dmg' },
+        linux: { label: 'Download for Linux (AppImage)', url: BASE + 'QuotaPulse-' + VERSION + '.AppImage' }
+      };
+
+      function detectPlatform() {
+        var ua = (navigator.userAgent || '').toLowerCase();
+        var plat = (navigator.platform || '').toLowerCase();
+        if (ua.indexOf('win') !== -1 || plat.indexOf('win') !== -1) return DOWNLOADS.win;
+        if (ua.indexOf('mac') !== -1 || plat.indexOf('mac') !== -1) {
+          return ua.indexOf('intel') !== -1 ? DOWNLOADS.macIntel : DOWNLOADS.macArm;
+        }
+        if (ua.indexOf('linux') !== -1 || plat.indexOf('linux') !== -1) return DOWNLOADS.linux;
+        return DOWNLOADS.win;
+      }
+
+      var chosen = detectPlatform();
+      var heroBtn = document.getElementById('heroDownloadBtn');
+      var heroLabel = document.getElementById('heroDownloadLabel');
+      var navBtn = document.getElementById('navDownloadBtn');
+      if (heroBtn) heroBtn.href = chosen.url;
+      if (heroLabel) heroLabel.textContent = chosen.label;
+      if (navBtn) navBtn.href = chosen.url;
+
+      var SHOTS = {
+        'overview-dark': 'screenshots/dashboard-overview-dark.png',
+        'overview-light': 'screenshots/dashboard-overview-light.png',
+        'trends-dark': 'screenshots/dashboard-trends-dark.png'
+      };
+      var stageImg = document.getElementById('stageImage');
+      var tabs = document.querySelectorAll('.stage-tab');
+      for (var i = 0; i < tabs.length; i += 1) {
+        tabs[i].addEventListener('click', function (ev) {
+          var key = ev.currentTarget.getAttribute('data-shot');
+          if (!SHOTS[key] || !stageImg) return;
+          stageImg.src = SHOTS[key];
+          for (var j = 0; j < tabs.length; j += 1) {
+            tabs[j].classList.toggle('active', tabs[j] === ev.currentTarget);
+          }
+        });
+      }
+
+      var themeBtn = document.getElementById('themeToggleBtn');
+      if (themeBtn) {
+        themeBtn.addEventListener('click', function () {
+          var isLight = document.documentElement.getAttribute('data-theme') === 'light';
+          var next = isLight ? 'dark' : 'light';
+          document.documentElement.setAttribute('data-theme', next);
+          themeBtn.textContent = next === 'light' ? 'Studio Graphite' : 'Porcelain Light';
+          if (stageImg && (stageImg.src.indexOf('overview-') !== -1)) {
+            stageImg.src = next === 'light' ? SHOTS['overview-light'] : SHOTS['overview-dark'];
+          }
+        });
+      }
+
+      var copyBtn = document.getElementById('copyPromptBtn');
+      var promptEl = document.getElementById('agentPromptText');
+      var feedbackEl = document.getElementById('copyFeedback');
+      if (copyBtn && promptEl) {
+        copyBtn.addEventListener('click', function () {
+          var text = promptEl.textContent || '';
+          var done = function () {
+            if (feedbackEl) {
+              feedbackEl.textContent = 'Copied!';
+              setTimeout(function () { feedbackEl.textContent = ''; }, 2400);
+            }
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done).catch(function () {});
+          } else {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand('copy'); done(); } catch (_) {}
+            document.body.removeChild(ta);
+          }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

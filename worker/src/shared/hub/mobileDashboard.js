@@ -948,6 +948,218 @@ button, input {
   padding: 6px 0 12px;
 }
 
+/* PWA v2: 7-Day Chart, 24h Reset Timeline & Remote Controls */
+.chart-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.seg-mini {
+  display: inline-flex;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.seg-mini-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.seg-mini-btn.active {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.week-chart {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+  min-height: 132px;
+  padding: 8px 4px 2px;
+}
+
+.week-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.week-val {
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.week-bar-slot {
+  width: 100%;
+  max-width: 34px;
+  height: 78px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.week-bar-fill {
+  width: 100%;
+  border-radius: 6px 6px 2px 2px;
+  background: linear-gradient(180deg, #e07a5f 0%, rgba(224, 122, 95, 0.65) 100%);
+  min-height: 3px;
+  transition: height 220ms var(--ease);
+}
+
+.week-day {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.week-summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.timeline-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.timeline-row:first-child { padding-top: 2px; }
+.timeline-row:last-child { border-bottom: none; padding-bottom: 2px; }
+
+.timeline-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.timeline-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timeline-eta {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+  flex: none;
+}
+
+.timeline-track {
+  position: relative;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.timeline-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  border-radius: 999px;
+  transform: translateX(-50%);
+}
+
+.timeline-marker.green { background: var(--green); }
+.timeline-marker.yellow { background: var(--yellow); }
+.timeline-marker.red { background: var(--red); }
+
+.timeline-sub {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.remote-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.action-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
+}
+
+.action-chip:hover { background: var(--surface-raised); }
+.action-chip:disabled { opacity: 0.55; cursor: default; }
+.action-chip.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.action-chip.muted {
+  border-color: rgba(234, 179, 8, 0.4);
+  background: var(--yellow-soft);
+  color: var(--yellow-text);
+}
+
+.remote-status {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--green-text);
+}
+
+.remote-status.error { color: var(--red-text); }
+
+.mute-chips-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
 @media (min-width: 480px) {
   .btn-text-sm { display: inline; }
 }
@@ -973,8 +1185,142 @@ const DASHBOARD_CLIENT_JS = `(function () {
   'use strict';
 
   const SECRET_STORAGE_KEY = 'quotapulse_hub_secret';
+  const LANG_STORAGE_KEY = 'quotapulse_pwa_lang';
   const REFRESH_INTERVAL_MS = 30000;
   const RESUME_REFRESH_MIN_GAP_MS = 15000;
+
+  const I18N = {
+    en: {
+      langBtn: 'বাংলা',
+      live: 'Live',
+      stale: 'Stale',
+      offline: 'Offline',
+      unavailable: 'Unavailable',
+      connecting: 'Connecting',
+      refresh: 'Refresh',
+      signout: 'Sign out',
+      kpiToday: 'Today',
+      kpiMonth: 'This Month',
+      kpiDevices: 'Active Devices',
+      kpiReset: 'Next Reset',
+      estCost: 'est. cost',
+      noDevicesSynced: 'No devices synced',
+      noUpcomingResets: 'No upcoming resets',
+      liveQuotas: 'Live AI Quotas',
+      resetTimeline: 'Next 24h Reset Timeline',
+      weeklyChart: '7-Day Usage & Cost',
+      chartCost: 'Cost',
+      chartTokens: 'Tokens',
+      remoteControls: 'Remote Controls',
+      connectedDevices: 'Connected Devices',
+      topToolsModels: 'Top Tools & Models',
+      recentAlerts: 'Recent Alerts',
+      bestAvailable: 'Best available',
+      noQuotas: 'No active AI quota windows reported yet.',
+      noTimeline: 'No quota resets scheduled within the next 24 hours.',
+      noHistory: 'No 7-day usage history synced yet.',
+      noDevices: 'No devices have synced yet.',
+      noUsageToday: 'No tool or model usage recorded today yet.',
+      noAlerts: 'No recent alerts yet. Quota resets, warnings, and burn-rate alerts will appear here.',
+      alertsUnsupported: 'Alert history is not enabled on this Hub version.',
+      topToolsToday: 'Top Tools Today',
+      topModelsToday: 'Top Models Today',
+      quietHoursOn: 'Quiet Hours: ON',
+      quietHoursOff: 'Quiet Hours: OFF',
+      sendSummary: 'Send Summary Now',
+      sendingSummary: 'Sending…',
+      summarySent: 'Summary digest sent!',
+      summaryFailed: 'Could not send summary',
+      quietUpdated: 'Quiet Hours updated.',
+      mute2h: 'Mute 2h',
+      mutedUntil: 'Muted',
+      unmute: 'Unmute',
+      unmuteAll: 'Unmute All',
+      mutedDone: 'Provider muted for 2h.',
+      unmutedDone: 'Provider unmuted.',
+      weekTotal: '7-day total',
+      footerPrefix: 'QuotaPulse Mobile · Auto-refreshes every 30s',
+      updatedPrefix: ' · Updated ',
+      signinSub: 'Enter your Hub Shared Secret to monitor live AI quotas, connected devices, and recent alerts.',
+      secretLabel: 'Hub Shared Secret',
+      signinBtn: 'Save & Connect'
+    },
+    bn: {
+      langBtn: 'EN',
+      live: 'লাইভ',
+      stale: 'পুরনো ডেটা',
+      offline: 'অফলাইন',
+      unavailable: 'পাওয়া যাচ্ছে না',
+      connecting: 'সংযোগ হচ্ছে',
+      refresh: 'রিফ্রেশ',
+      signout: 'সাইন আউট',
+      kpiToday: 'আজ',
+      kpiMonth: 'এই মাস',
+      kpiDevices: 'সক্রিয় ডিভাইস',
+      kpiReset: 'পরবর্তী রিসেট',
+      estCost: 'আনুমানিক খরচ',
+      noDevicesSynced: 'কোনো ডিভাইস সিঙ্ক হয়নি',
+      noUpcomingResets: 'আসন্ন কোনো রিসেট নেই',
+      liveQuotas: 'লাইভ AI কোটা',
+      resetTimeline: 'আগামী ২৪ ঘণ্টার রিসেট টাইমলাইন',
+      weeklyChart: '৭ দিনের ব্যবহার ও খরচ',
+      chartCost: 'খরচ',
+      chartTokens: 'টোকেন',
+      remoteControls: 'রিমোট কন্ট্রোল',
+      connectedDevices: 'সংযুক্ত ডিভাইস',
+      topToolsModels: 'শীর্ষ টুল ও মডেল',
+      recentAlerts: 'সাম্প্রতিক অ্যালার্ট',
+      bestAvailable: 'সেরা অ্যাকাউন্ট',
+      noQuotas: 'এখনো কোনো সক্রিয় AI কোটা পাওয়া যায়নি।',
+      noTimeline: 'আগামী ২৪ ঘণ্টায় কোনো কোটা রিসেট নির্ধারিত নেই।',
+      noHistory: 'এখনো ৭ দিনের হিস্ট্রি সিঙ্ক হয়নি।',
+      noDevices: 'এখনো কোনো ডিভাইস সিঙ্ক হয়নি।',
+      noUsageToday: 'আজ এখনো কোনো টুল বা মডেল ব্যবহার রেকর্ড হয়নি।',
+      noAlerts: 'এখনো কোনো অ্যালার্ট আসেনি। কোটা রিসেট, সতর্কতা ও বাজেট অ্যালার্ট এখানে দেখা যাবে।',
+      alertsUnsupported: 'এই Hub ভার্সনে অ্যালার্ট হিস্ট্রি চালু নেই।',
+      topToolsToday: 'আজকের শীর্ষ টুলস',
+      topModelsToday: 'আজকের শীর্ষ মডেল',
+      quietHoursOn: 'কোয়ায়েট আওয়ার্স: চালু',
+      quietHoursOff: 'কোয়ায়েট আওয়ার্স: বন্ধ',
+      sendSummary: 'এখনই সারসংক্ষেপ পাঠান',
+      sendingSummary: 'পাঠানো হচ্ছে…',
+      summarySent: 'সারসংক্ষেপ পাঠানো হয়েছে!',
+      summaryFailed: 'সারসংক্ষেপ পাঠানো যায়নি',
+      quietUpdated: 'কোয়ায়েট আওয়ার্স আপডেট হয়েছে।',
+      mute2h: '২ ঘঃ মিউট',
+      mutedUntil: 'মিউট',
+      unmute: 'আনমিউট',
+      unmuteAll: 'সব আনমিউট',
+      mutedDone: '২ ঘণ্টার জন্য মিউট করা হয়েছে।',
+      unmutedDone: 'মিউট বাতিল করা হয়েছে।',
+      weekTotal: '৭ দিনের মোট',
+      footerPrefix: 'QuotaPulse মোবাইল · প্রতি ৩০ সেকেন্ডে অটো-রিফ্রেশ',
+      updatedPrefix: ' · আপডেট ',
+      signinSub: 'লাইভ AI কোটা, ডিভাইস এবং অ্যালার্ট দেখতে আপনার Hub Shared Secret দিন।',
+      secretLabel: 'Hub Shared Secret',
+      signinBtn: 'সেভ ও কানেক্ট করুন'
+    }
+  };
+
+  function readSavedLang() {
+    try {
+      const saved = String(window.localStorage.getItem(LANG_STORAGE_KEY) || '').trim().toLowerCase();
+      return saved === 'bn' ? 'bn' : 'en';
+    } catch (_err) {
+      return 'en';
+    }
+  }
+
+  function saveLang(lang) {
+    try {
+      window.localStorage.setItem(LANG_STORAGE_KEY, lang === 'bn' ? 'bn' : 'en');
+    } catch (_err) {}
+  }
+
+  function tr(key) {
+    const dict = I18N[state.lang] || I18N.en;
+    return dict[key] || I18N.en[key] || key;
+  }
 
   const ASSET_BASE_URL = (function () {
     const meta = document.querySelector('meta[name="quotapulse-asset-base"]');
@@ -1080,10 +1426,16 @@ const DASHBOARD_CLIENT_JS = `(function () {
   const state = {
     secretRequired: true,
     secret: '',
+    lang: readSavedLang(),
+    chartMetric: 'cost',
     health: null,
     stats: null,
+    history: null,
+    notifDoc: null,
+    mutes: {},
     alerts: [],
     alertsUnsupported: false,
+    remoteBusy: false,
     isRefreshing: false,
     lastSuccessAt: 0,
     refreshTimer: null
@@ -1093,6 +1445,8 @@ const DASHBOARD_CLIENT_JS = `(function () {
     viewBoot: document.getElementById('view-boot'),
     bootText: document.getElementById('boot-text'),
     viewSignin: document.getElementById('view-signin'),
+    signinSubtitle: document.getElementById('signin-subtitle'),
+    secretLabel: document.getElementById('secret-label'),
     signinError: document.getElementById('signin-error'),
     signinForm: document.getElementById('signin-form'),
     secretInput: document.getElementById('secret-input'),
@@ -1102,9 +1456,16 @@ const DASHBOARD_CLIENT_JS = `(function () {
     dashboardBanner: document.getElementById('dashboard-banner'),
     statusDot: document.getElementById('status-dot'),
     statusLabel: document.getElementById('status-label'),
+    langToggleBtn: document.getElementById('lang-toggle-btn'),
     refreshBtn: document.getElementById('refresh-btn'),
+    refreshBtnLabel: document.getElementById('refresh-btn-label'),
     refreshIcon: document.getElementById('refresh-icon'),
     signoutBtn: document.getElementById('signout-btn'),
+    signoutBtnLabel: document.getElementById('signout-btn-label'),
+    kpiTodayLabel: document.getElementById('kpi-today-label'),
+    kpiMonthLabel: document.getElementById('kpi-month-label'),
+    kpiDevicesLabel: document.getElementById('kpi-devices-label'),
+    kpiResetLabel: document.getElementById('kpi-reset-label'),
     kpiTodayValue: document.getElementById('kpi-today-value'),
     kpiTodaySub: document.getElementById('kpi-today-sub'),
     kpiMonthValue: document.getElementById('kpi-month-value'),
@@ -1113,15 +1474,54 @@ const DASHBOARD_CLIENT_JS = `(function () {
     kpiDevicesSub: document.getElementById('kpi-devices-sub'),
     kpiResetValue: document.getElementById('kpi-reset-value'),
     kpiResetSub: document.getElementById('kpi-reset-sub'),
+    quotasTitle: document.getElementById('quotas-title'),
     quotasCount: document.getElementById('quotas-count'),
     quotasGrid: document.getElementById('quotas-grid'),
+    timelineTitle: document.getElementById('timeline-title'),
+    timelineCount: document.getElementById('timeline-count'),
+    timelineList: document.getElementById('timeline-list'),
+    weeklyTitle: document.getElementById('weekly-title'),
+    chartCostBtn: document.getElementById('chart-cost-btn'),
+    chartTokensBtn: document.getElementById('chart-tokens-btn'),
+    weeklyChart: document.getElementById('weekly-chart'),
+    weeklySummary: document.getElementById('weekly-summary'),
+    remoteTitle: document.getElementById('remote-title'),
+    remoteQuietBtn: document.getElementById('remote-quiet-btn'),
+    remoteDigestBtn: document.getElementById('remote-digest-btn'),
+    remoteMuteChips: document.getElementById('remote-mute-chips'),
+    remoteStatus: document.getElementById('remote-status'),
+    devicesTitle: document.getElementById('devices-title'),
     devicesCount: document.getElementById('devices-count'),
     devicesList: document.getElementById('devices-list'),
+    usageTitle: document.getElementById('usage-title'),
     usageBreakdown: document.getElementById('usage-breakdown'),
+    alertsTitle: document.getElementById('alerts-title'),
     alertsCount: document.getElementById('alerts-count'),
     alertsList: document.getElementById('alerts-list'),
     footerMeta: document.getElementById('footer-meta')
   };
+
+  function applyStaticLabels() {
+    if (el.langToggleBtn) el.langToggleBtn.textContent = tr('langBtn');
+    if (el.refreshBtnLabel) el.refreshBtnLabel.textContent = tr('refresh');
+    if (el.signoutBtnLabel) el.signoutBtnLabel.textContent = tr('signout');
+    if (el.signinSubtitle) el.signinSubtitle.textContent = tr('signinSub');
+    if (el.secretLabel) el.secretLabel.textContent = tr('secretLabel');
+    if (el.signinSubmit) el.signinSubmit.textContent = tr('signinBtn');
+    if (el.kpiTodayLabel) el.kpiTodayLabel.textContent = tr('kpiToday');
+    if (el.kpiMonthLabel) el.kpiMonthLabel.textContent = tr('kpiMonth');
+    if (el.kpiDevicesLabel) el.kpiDevicesLabel.textContent = tr('kpiDevices');
+    if (el.kpiResetLabel) el.kpiResetLabel.textContent = tr('kpiReset');
+    if (el.quotasTitle) el.quotasTitle.textContent = tr('liveQuotas');
+    if (el.timelineTitle) el.timelineTitle.textContent = tr('resetTimeline');
+    if (el.weeklyTitle) el.weeklyTitle.textContent = tr('weeklyChart');
+    if (el.chartCostBtn) el.chartCostBtn.textContent = tr('chartCost');
+    if (el.chartTokensBtn) el.chartTokensBtn.textContent = tr('chartTokens');
+    if (el.remoteTitle) el.remoteTitle.textContent = tr('remoteControls');
+    if (el.devicesTitle) el.devicesTitle.textContent = tr('connectedDevices');
+    if (el.usageTitle) el.usageTitle.textContent = tr('topToolsModels');
+    if (el.alertsTitle) el.alertsTitle.textContent = tr('recentAlerts');
+  }
 
   function node(tag, className, text) {
     const item = document.createElement(tag);
@@ -1600,7 +2000,7 @@ const DASHBOARD_CLIENT_JS = `(function () {
         acctHead.appendChild(node('div', 'account-label', displayName));
 
         const badges = node('div', 'account-badges');
-        if (isBest) badges.appendChild(node('span', 'pill best', 'Best available'));
+        if (isBest) badges.appendChild(node('span', 'pill best', tr('bestAvailable')));
         if (plan) badges.appendChild(node('span', 'pill accent', plan));
         if (acct.stale) badges.appendChild(node('span', 'pill warn', 'Stale'));
         if (acct.status && acct.status !== 'ok') {
@@ -1769,9 +2169,274 @@ const DASHBOARD_CLIENT_JS = `(function () {
     }
 
     const fragment = document.createDocumentFragment();
-    if (topClients.length > 0) fragment.appendChild(renderUsageRows('Top Tools Today', topClients));
-    if (topModels.length > 0) fragment.appendChild(renderUsageRows('Top Models Today', topModels));
+    if (topClients.length > 0) fragment.appendChild(renderUsageRows(tr('topToolsToday'), topClients));
+    if (topModels.length > 0) fragment.appendChild(renderUsageRows(tr('topModelsToday'), topModels));
     el.usageBreakdown.replaceChildren(fragment);
+  }
+
+  function renderTimeline(stats, nowMs) {
+    if (!el.timelineList) return;
+    const providers = Array.isArray(stats && stats.limits && stats.limits.providers)
+      ? stats.limits.providers
+      : [];
+    const horizonMs = 24 * 3600 * 1000;
+    const entries = [];
+    for (let i = 0; i < providers.length; i += 1) {
+      const p = providers[i];
+      if (!p || p.status !== 'ok') continue;
+      const windows = Array.isArray(p.windows) ? p.windows : [];
+      for (let j = 0; j < windows.length; j += 1) {
+        const w = windows[j];
+        if (!w || !w.resetsAt || w.boundaryKind === 'expiry' || w.metric === 'credits') continue;
+        const ts = Date.parse(String(w.resetsAt));
+        if (!Number.isFinite(ts) || ts <= nowMs || ts > nowMs + horizonMs) continue;
+        const metrics = resolveWindowMetrics(p, w);
+        entries.push({
+          ts,
+          iso: String(w.resetsAt),
+          providerLabel: providerTitle(p.provider),
+          acct: accountDisplayName(p),
+          winLabel: w.label || defaultWindowLabel(w.kind),
+          usedPct: metrics.usedPct,
+          remPct: metrics.remPct
+        });
+      }
+    }
+    entries.sort(function (a, b) { return a.ts - b.ts; });
+    if (el.timelineCount) el.timelineCount.textContent = entries.length > 0 ? String(entries.length) : '';
+    if (entries.length === 0) {
+      el.timelineList.replaceChildren(node('div', 'empty-state', tr('noTimeline')));
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < Math.min(entries.length, 10); i += 1) {
+      const item = entries[i];
+      const row = node('div', 'timeline-row');
+      const top = node('div', 'timeline-top');
+      top.appendChild(node('span', 'timeline-name', item.providerLabel + ' (' + item.acct + ') — ' + item.winLabel));
+      top.appendChild(node('span', 'timeline-eta tnum', formatCountdown(item.ts, nowMs)));
+      row.appendChild(top);
+
+      const track = node('div', 'timeline-track');
+      const offsetPct = clamp(((item.ts - nowMs) / horizonMs) * 100, 3, 97);
+      const marker = node('div', 'timeline-marker ' + usageColorClass(item.usedPct));
+      marker.style.left = offsetPct.toFixed(1) + '%';
+      track.appendChild(marker);
+      row.appendChild(track);
+
+      const sub = node('div', 'timeline-sub tnum');
+      sub.appendChild(node('span', '', formatLocalTime(item.iso, nowMs)));
+      sub.appendChild(node('span', '', item.remPct !== null ? formatPercent(item.remPct) + ' left' : ''));
+      row.appendChild(sub);
+      frag.appendChild(row);
+    }
+    el.timelineList.replaceChildren(frag);
+  }
+
+  function renderWeeklyChart(history) {
+    if (!el.weeklyChart) return;
+    if (el.chartCostBtn) el.chartCostBtn.classList.toggle('active', state.chartMetric === 'cost');
+    if (el.chartTokensBtn) el.chartTokensBtn.classList.toggle('active', state.chartMetric === 'tokens');
+    const daily = Array.isArray(history && history.daily) ? history.daily : [];
+    const last7 = daily.slice(-7);
+    if (last7.length === 0) {
+      el.weeklyChart.replaceChildren(node('div', 'empty-state', tr('noHistory')));
+      if (el.weeklySummary) el.weeklySummary.textContent = '';
+      return;
+    }
+    const isCost = state.chartMetric === 'cost';
+    const values = last7.map(function (d) {
+      return isCost ? (finiteNum(d && d.cost) || 0) : (finiteNum(d && d.tokens) || 0);
+    });
+    const maxVal = Math.max.apply(null, values.concat([0.0001]));
+    let sumTok = 0;
+    let sumCost = 0;
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < last7.length; i += 1) {
+      const d = last7[i] || {};
+      const tok = finiteNum(d.tokens) || 0;
+      const cost = finiteNum(d.cost) || 0;
+      sumTok += tok;
+      sumCost += cost;
+      const val = isCost ? cost : tok;
+      const pct = maxVal > 0 ? clamp((val / maxVal) * 100, val > 0 ? 6 : 2, 100) : 2;
+      const col = node('div', 'week-col');
+      col.appendChild(node('div', 'week-val tnum', isCost ? formatUsd(cost) : formatCompactTokens(tok)));
+      const slot = node('div', 'week-bar-slot');
+      const fill = node('div', 'week-bar-fill');
+      fill.style.height = pct.toFixed(1) + '%';
+      slot.appendChild(fill);
+      col.appendChild(slot);
+      const rawDate = String(d.date || '');
+      const dayLabel = rawDate.length >= 10 ? rawDate.slice(5, 10) : rawDate;
+      col.appendChild(node('div', 'week-day tnum', dayLabel));
+      frag.appendChild(col);
+    }
+    el.weeklyChart.replaceChildren(frag);
+    if (el.weeklySummary) {
+      el.weeklySummary.textContent = tr('weekTotal') + ': ' + formatCompactTokens(sumTok) + ' · ' + formatUsd(sumCost);
+    }
+  }
+
+  function setRemoteStatus(message, isError) {
+    if (!el.remoteStatus) return;
+    el.remoteStatus.textContent = message || '';
+    el.remoteStatus.className = 'remote-status' + (isError ? ' error' : '') + (message ? '' : ' hidden');
+  }
+
+  function renderRemoteControls(stats, nowMs) {
+    if (!el.remoteQuietBtn || !el.remoteDigestBtn || !el.remoteMuteChips) return;
+    const qh = state.notifDoc && state.notifDoc.config && state.notifDoc.config.quietHours;
+    const qhEnabled = Boolean(qh && qh.enabled);
+    const qhWindow = qh && qh.start && qh.end ? ' (' + qh.start + '–' + qh.end + ')' : '';
+    el.remoteQuietBtn.textContent = (qhEnabled ? tr('quietHoursOn') : tr('quietHoursOff')) + (qhEnabled ? qhWindow : '');
+    el.remoteQuietBtn.classList.toggle('active', qhEnabled);
+    el.remoteQuietBtn.disabled = state.remoteBusy || !state.notifDoc;
+    el.remoteDigestBtn.textContent = state.remoteBusy ? tr('sendingSummary') : tr('sendSummary');
+    el.remoteDigestBtn.disabled = state.remoteBusy;
+
+    const providerSet = new Set();
+    const rawProviders = Array.isArray(stats && stats.limits && stats.limits.providers)
+      ? stats.limits.providers
+      : [];
+    for (let i = 0; i < rawProviders.length; i += 1) {
+      const p = rawProviders[i];
+      if (p && p.provider && p.status !== 'disabled' && p.status !== 'notConfigured') {
+        providerSet.add(String(p.provider).trim().toLowerCase());
+      }
+    }
+    const activeMutes = {};
+    const mutesObj = state.mutes && typeof state.mutes === 'object' ? state.mutes : {};
+    const muteKeys = Object.keys(mutesObj);
+    for (let i = 0; i < muteKeys.length; i += 1) {
+      const k = muteKeys[i];
+      const untilMs = finiteNum(mutesObj[k]);
+      if (untilMs !== null && untilMs > nowMs) {
+        activeMutes[k] = untilMs;
+        providerSet.add(k);
+      }
+    }
+
+    const frag = document.createDocumentFragment();
+    const sortedProviders = Array.from(providerSet).sort();
+    for (let i = 0; i < sortedProviders.length; i += 1) {
+      const pid = sortedProviders[i];
+      const isMuted = Boolean(activeMutes[pid]);
+      const chip = node('button', 'action-chip' + (isMuted ? ' muted' : ''));
+      chip.type = 'button';
+      chip.disabled = state.remoteBusy;
+      chip.textContent = isMuted
+        ? '🔇 ' + providerTitle(pid) + ' · ' + tr('unmute')
+        : providerTitle(pid) + ' · ' + tr('mute2h');
+      chip.addEventListener('click', function () {
+        void toggleProviderMute(pid, !isMuted);
+      });
+      frag.appendChild(chip);
+    }
+    if (Object.keys(activeMutes).length > 1) {
+      const clearBtn = node('button', 'action-chip', '🔔 ' + tr('unmuteAll'));
+      clearBtn.type = 'button';
+      clearBtn.disabled = state.remoteBusy;
+      clearBtn.addEventListener('click', function () {
+        void toggleProviderMute('all', false);
+      });
+      frag.appendChild(clearBtn);
+    }
+    el.remoteMuteChips.replaceChildren(frag);
+  }
+
+  async function toggleProviderMute(providerId, shouldMute) {
+    if (state.remoteBusy) return;
+    state.remoteBusy = true;
+    renderRemoteControls(state.stats || {}, Date.now());
+    try {
+      const headers = authHeaders();
+      headers['Content-Type'] = 'application/json';
+      const res = await window.fetch('/api/notifications/mutes', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          provider: providerId,
+          action: shouldMute ? 'mute' : 'unmute',
+          durationMinutes: 120
+        })
+      });
+      if (res.status === 401) { handleUnauthorized(); return; }
+      const body = await res.json().catch(function () { return {}; });
+      if (!res.ok || !body.ok) {
+        setRemoteStatus(body.message || 'Failed to update mute', true);
+      } else {
+        state.mutes = body.mutes || {};
+        setRemoteStatus(shouldMute ? tr('mutedDone') : tr('unmutedDone'), false);
+      }
+    } catch (err) {
+      setRemoteStatus(err && err.message ? err.message : 'Network error', true);
+    } finally {
+      state.remoteBusy = false;
+      renderRemoteControls(state.stats || {}, Date.now());
+    }
+  }
+
+  async function toggleQuietHoursRemote() {
+    if (state.remoteBusy || !state.notifDoc || !state.notifDoc.config) return;
+    state.remoteBusy = true;
+    renderRemoteControls(state.stats || {}, Date.now());
+    try {
+      const cfg = Object.assign({}, state.notifDoc.config);
+      const qh = Object.assign({ enabled: false, start: '01:00', end: '07:00', mode: 'silent' }, cfg.quietHours || {});
+      qh.enabled = !qh.enabled;
+      cfg.quietHours = qh;
+      const headers = authHeaders();
+      headers['Content-Type'] = 'application/json';
+      const res = await window.fetch('/api/notifications', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          config: cfg,
+          baseUpdatedAt: state.notifDoc.updatedAt || ''
+        })
+      });
+      if (res.status === 401) { handleUnauthorized(); return; }
+      const body = await res.json().catch(function () { return {}; });
+      if (!res.ok) {
+        setRemoteStatus(body.message || 'Could not update Quiet Hours', true);
+      } else {
+        state.notifDoc = { updatedAt: body.updatedAt || '', config: body.config || cfg };
+        setRemoteStatus(tr('quietUpdated'), false);
+      }
+    } catch (err) {
+      setRemoteStatus(err && err.message ? err.message : 'Network error', true);
+    } finally {
+      state.remoteBusy = false;
+      renderRemoteControls(state.stats || {}, Date.now());
+    }
+  }
+
+  async function sendDigestNowRemote() {
+    if (state.remoteBusy) return;
+    state.remoteBusy = true;
+    renderRemoteControls(state.stats || {}, Date.now());
+    try {
+      const headers = authHeaders();
+      headers['Content-Type'] = 'application/json';
+      const res = await window.fetch('/api/notifications/digest', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({})
+      });
+      if (res.status === 401) { handleUnauthorized(); return; }
+      const body = await res.json().catch(function () { return {}; });
+      if (!res.ok || body.ok === false) {
+        setRemoteStatus((body && body.error) || tr('summaryFailed'), true);
+      } else {
+        setRemoteStatus(tr('summarySent'), false);
+      }
+    } catch (err) {
+      setRemoteStatus(err && err.message ? err.message : tr('summaryFailed'), true);
+    } finally {
+      state.remoteBusy = false;
+      renderRemoteControls(state.stats || {}, Date.now());
+    }
   }
 
   function resolveAlertColorClass(item) {
@@ -1889,27 +2554,38 @@ const DASHBOARD_CLIENT_JS = `(function () {
     const allStale = devices.length > 0 && devices.every(function (d) { return Boolean(d && d.stale); });
     const limitsStale = Boolean(stats.limits && stats.limits.stale);
 
+    applyStaticLabels();
+
     if (allStale || limitsStale) {
-      setStatus('stale', 'Stale');
+      setStatus('stale', tr('stale'));
     } else {
-      setStatus('live', 'Live');
+      setStatus('live', tr('live'));
     }
 
     renderKpis(stats, nowMs);
     renderQuotas(stats, nowMs);
+    renderTimeline(stats, nowMs);
+    renderWeeklyChart(state.history);
+    renderRemoteControls(stats, nowMs);
     renderDevices(stats, nowMs);
     renderTopUsage(stats);
     renderAlerts(state.alerts, nowMs);
 
     const updated = state.lastSuccessAt ? formatLocalTime(new Date(state.lastSuccessAt).toISOString(), nowMs) : '';
-    el.footerMeta.textContent = 'QuotaPulse Mobile · Auto-refreshes every 30s' + (updated ? ' · Updated ' + updated : '');
+    el.footerMeta.textContent = tr('footerPrefix') + (updated ? tr('updatedPrefix') + updated : '');
   }
 
   function clearDashboardDom() {
     state.stats = null;
+    state.history = null;
+    state.notifDoc = null;
+    state.mutes = {};
     state.alerts = [];
     state.lastSuccessAt = 0;
     el.quotasGrid.replaceChildren();
+    if (el.timelineList) el.timelineList.replaceChildren();
+    if (el.weeklyChart) el.weeklyChart.replaceChildren();
+    if (el.remoteMuteChips) el.remoteMuteChips.replaceChildren();
     el.devicesList.replaceChildren();
     el.usageBreakdown.replaceChildren();
     el.alertsList.replaceChildren();
@@ -1975,11 +2651,17 @@ const DASHBOARD_CLIENT_JS = `(function () {
       const headers = authHeaders();
       const responses = await Promise.all([
         window.fetch('/api/stats', { method: 'GET', headers, cache: 'no-store' }),
-        window.fetch('/api/notifications/history', { method: 'GET', headers, cache: 'no-store' }).catch(function () { return null; })
+        window.fetch('/api/notifications/history', { method: 'GET', headers, cache: 'no-store' }).catch(function () { return null; }),
+        window.fetch('/api/history', { method: 'GET', headers, cache: 'no-store' }).catch(function () { return null; }),
+        window.fetch('/api/notifications', { method: 'GET', headers, cache: 'no-store' }).catch(function () { return null; }),
+        window.fetch('/api/notifications/mutes', { method: 'GET', headers, cache: 'no-store' }).catch(function () { return null; })
       ]);
 
       const statsRes = responses[0];
       const historyRes = responses[1];
+      const usageHistoryRes = responses[2];
+      const notifConfigRes = responses[3];
+      const mutesRes = responses[4];
 
       if (statsRes.status === 401 || (historyRes && historyRes.status === 401)) {
         handleUnauthorized('Authentication failed (401). Please enter a valid Hub Shared Secret.');
@@ -2009,6 +2691,17 @@ const DASHBOARD_CLIENT_JS = `(function () {
       } else if (historyRes && historyRes.status === 404) {
         state.alertsUnsupported = true;
         state.alerts = [];
+      }
+
+      if (usageHistoryRes && usageHistoryRes.ok) {
+        state.history = await usageHistoryRes.json().catch(function () { return null; });
+      }
+      if (notifConfigRes && notifConfigRes.ok) {
+        state.notifDoc = await notifConfigRes.json().catch(function () { return null; });
+      }
+      if (mutesRes && mutesRes.ok) {
+        const mutesJson = await mutesRes.json().catch(function () { return {}; });
+        state.mutes = (mutesJson && mutesJson.mutes) || {};
       }
 
       setDashboardBanner('');
@@ -2092,6 +2785,41 @@ const DASHBOARD_CLIENT_JS = `(function () {
     el.toggleSecretBtn.setAttribute('aria-pressed', isPassword ? 'true' : 'false');
   });
 
+  if (el.langToggleBtn) {
+    el.langToggleBtn.addEventListener('click', function () {
+      state.lang = state.lang === 'bn' ? 'en' : 'bn';
+      saveLang(state.lang);
+      applyStaticLabels();
+      if (state.stats) renderDashboard();
+    });
+  }
+
+  if (el.chartCostBtn) {
+    el.chartCostBtn.addEventListener('click', function () {
+      state.chartMetric = 'cost';
+      renderWeeklyChart(state.history);
+    });
+  }
+
+  if (el.chartTokensBtn) {
+    el.chartTokensBtn.addEventListener('click', function () {
+      state.chartMetric = 'tokens';
+      renderWeeklyChart(state.history);
+    });
+  }
+
+  if (el.remoteQuietBtn) {
+    el.remoteQuietBtn.addEventListener('click', function () {
+      void toggleQuietHoursRemote();
+    });
+  }
+
+  if (el.remoteDigestBtn) {
+    el.remoteDigestBtn.addEventListener('click', function () {
+      void sendDigestNowRemote();
+    });
+  }
+
   el.refreshBtn.addEventListener('click', function () {
     void refreshData({ silent: false });
   });
@@ -2116,6 +2844,7 @@ const DASHBOARD_CLIENT_JS = `(function () {
     }
   });
 
+  applyStaticLabels();
   void boot();
 })();`;
 
@@ -2176,11 +2905,11 @@ function renderMobileDashboardHtml({
       <div class="signin-head">
         <div class="signin-emblem">${BRAND_MARK_SVG}</div>
         <h1 class="signin-title">${safeTitle}</h1>
-        <p class="signin-subtitle">Enter your Hub Shared Secret to monitor live AI quotas, connected devices, and recent alerts.</p>
+        <p id="signin-subtitle" class="signin-subtitle">Enter your Hub Shared Secret to monitor live AI quotas, connected devices, and recent alerts.</p>
       </div>
       <div id="signin-error" class="alert-banner hidden" role="alert"></div>
       <form id="signin-form" novalidate>
-        <label class="field-label" for="secret-input">Hub Shared Secret</label>
+        <label id="secret-label" class="field-label" for="secret-input">Hub Shared Secret</label>
         <div class="secret-input-wrap">
           <input id="secret-input" class="secret-input" type="password" autocomplete="current-password" spellcheck="false" autocapitalize="off" placeholder="Enter shared secret" required>
           <button id="toggle-secret-btn" class="secret-toggle" type="button" aria-label="Show secret" aria-pressed="false">${EYE_ICON_SVG}</button>
@@ -2203,13 +2932,14 @@ function renderMobileDashboardHtml({
           </span>
         </div>
         <div class="topbar-actions">
+          <button id="lang-toggle-btn" class="icon-btn" type="button" aria-label="Switch language">বাংলা</button>
           <button id="refresh-btn" class="icon-btn" type="button" aria-label="Refresh">
             ${REFRESH_ICON_SVG}
-            <span class="btn-text-sm">Refresh</span>
+            <span id="refresh-btn-label" class="btn-text-sm">Refresh</span>
           </button>
           <button id="signout-btn" class="icon-btn ghost hidden" type="button" aria-label="Sign out">
             ${SIGNOUT_ICON_SVG}
-            <span>Sign out</span>
+            <span id="signout-btn-label">Sign out</span>
           </button>
         </div>
       </div>
@@ -2220,22 +2950,22 @@ function renderMobileDashboardHtml({
 
       <section class="kpi-grid" aria-label="Usage Summary">
         <div class="kpi-card">
-          <div class="kpi-label"><span>Today</span><span class="kpi-accent-dot" aria-hidden="true"></span></div>
+          <div class="kpi-label"><span id="kpi-today-label">Today</span><span class="kpi-accent-dot" aria-hidden="true"></span></div>
           <div id="kpi-today-value" class="kpi-value tnum">—</div>
           <div id="kpi-today-sub" class="kpi-sub tnum">—</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label"><span>This Month</span></div>
+          <div class="kpi-label"><span id="kpi-month-label">This Month</span></div>
           <div id="kpi-month-value" class="kpi-value tnum">—</div>
           <div id="kpi-month-sub" class="kpi-sub tnum">—</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label"><span>Active Devices</span></div>
+          <div class="kpi-label"><span id="kpi-devices-label">Active Devices</span></div>
           <div id="kpi-devices-value" class="kpi-value tnum">—</div>
           <div id="kpi-devices-sub" class="kpi-sub tnum">—</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label"><span>Next Reset</span></div>
+          <div class="kpi-label"><span id="kpi-reset-label">Next Reset</span></div>
           <div id="kpi-reset-value" class="kpi-value tnum">—</div>
           <div id="kpi-reset-sub" class="kpi-sub tnum">—</div>
         </div>
@@ -2243,23 +2973,62 @@ function renderMobileDashboardHtml({
 
       <section class="section" aria-label="Live AI Quotas">
         <div class="section-head">
-          <h2 class="section-title">Live AI Quotas</h2>
+          <h2 id="quotas-title" class="section-title">Live AI Quotas</h2>
           <span id="quotas-count" class="section-meta tnum"></span>
         </div>
         <div id="quotas-grid" class="quotas-grid"></div>
       </section>
 
+      <section class="split-grid" aria-label="Timeline and 7-Day Usage">
+        <div class="section">
+          <div class="section-head">
+            <h2 id="timeline-title" class="section-title">Next 24h Reset Timeline</h2>
+            <span id="timeline-count" class="section-meta tnum"></span>
+          </div>
+          <div id="timeline-list" class="card list-stack"></div>
+        </div>
+        <div class="section">
+          <div class="section-head">
+            <h2 id="weekly-title" class="section-title">7-Day Usage &amp; Cost</h2>
+            <div class="chart-head-actions">
+              <div class="seg-mini">
+                <button id="chart-cost-btn" class="seg-mini-btn active" type="button">Cost</button>
+                <button id="chart-tokens-btn" class="seg-mini-btn" type="button">Tokens</button>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div id="weekly-chart" class="week-chart"></div>
+            <div id="weekly-summary" class="week-summary-strip tnum"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" aria-label="Remote Controls">
+        <div class="section-head">
+          <h2 id="remote-title" class="section-title">Remote Controls</h2>
+        </div>
+        <div class="card">
+          <div class="remote-bar">
+            <button id="remote-quiet-btn" class="action-chip" type="button">Quiet Hours: OFF</button>
+            <button id="remote-digest-btn" class="action-chip" type="button">Send Summary Now</button>
+          </div>
+          <div id="remote-mute-chips" class="mute-chips-wrap"></div>
+          <div id="remote-status" class="remote-status hidden" role="status" aria-live="polite"></div>
+        </div>
+      </section>
+
       <section class="split-grid" aria-label="Devices and Top Models">
         <div class="section">
           <div class="section-head">
-            <h2 class="section-title">Connected Devices</h2>
+            <h2 id="devices-title" class="section-title">Connected Devices</h2>
             <span id="devices-count" class="section-meta tnum"></span>
           </div>
           <div id="devices-list" class="card list-stack"></div>
         </div>
         <div class="section">
           <div class="section-head">
-            <h2 class="section-title">Top Tools &amp; Models</h2>
+            <h2 id="usage-title" class="section-title">Top Tools &amp; Models</h2>
             <span class="section-meta">Today</span>
           </div>
           <div id="usage-breakdown" class="card"></div>
@@ -2268,7 +3037,7 @@ function renderMobileDashboardHtml({
 
       <section class="section" aria-label="Recent Alerts">
         <div class="section-head">
-          <h2 class="section-title">Recent Alerts</h2>
+          <h2 id="alerts-title" class="section-title">Recent Alerts</h2>
           <span id="alerts-count" class="section-meta tnum"></span>
         </div>
         <div id="alerts-list" class="card list-stack"></div>

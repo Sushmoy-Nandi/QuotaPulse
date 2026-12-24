@@ -677,7 +677,7 @@ function defaultSettings() {
     trayContent: 'tokens',
     trayCustomLayout: createDefaultTrayLayout(),
     showTrayProviderBadge: false,
-    windowToggleShortcut: '',
+    windowToggleShortcut: process.platform === 'darwin' ? 'Control+Shift+Q' : 'CommandOrControl+Shift+Q',
     currency: normalizeCurrency(process.env.TOKEN_MONITOR_CURRENCY || 'USD'),
     currencyRates: {},
     startAtLogin: false,
@@ -6178,7 +6178,29 @@ async function checkAppUpdateProvider() {
   if (support.supported) {
     configureNativeAppUpdater();
     const checkedAt = new Date().toISOString();
-    const result = await autoUpdater.checkForUpdates();
+    const NATIVE_CHECK_TIMEOUT_MS = 25_000;
+    let timeoutHandle = null;
+    let result;
+    try {
+      result = await Promise.race([
+        autoUpdater.checkForUpdates(),
+        new Promise((_, reject) => {
+          timeoutHandle = setTimeout(() => {
+            const err = new Error('Native updater check timed out');
+            err.code = 'ETIMEDOUT';
+            reject(err);
+          }, NATIVE_CHECK_TIMEOUT_MS);
+        })
+      ]);
+    } catch (error) {
+      if (error?.code === 'ETIMEDOUT') {
+        console.warn('[update] native checkForUpdates timed out; falling back to GitHub release check');
+        return checkLatestRelease(app.getVersion());
+      }
+      throw error;
+    } finally {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+    }
     const availability = providerUpdateCheckAvailability(result, app.getVersion());
     if (!availability.valid) {
       return {
@@ -6348,8 +6370,6 @@ async function runAppUpdateCheck({ force = false, bypassCooldown = false } = {})
         errorKind: classified.kind,
         checkedAt: appUpdateLastAttemptAt
       };
-    } finally {
-      sendAppUpdatePush();
     }
     return result;
   })();
@@ -6358,6 +6378,7 @@ async function runAppUpdateCheck({ force = false, bypassCooldown = false } = {})
     await checkTask;
   } finally {
     if (appUpdateCheckPromise === checkTask) appUpdateCheckPromise = null;
+    sendAppUpdatePush();
   }
   return maybeDownloadAutomaticAppUpdate(deriveAppUpdateState());
 }
