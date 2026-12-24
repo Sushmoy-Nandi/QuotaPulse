@@ -25,7 +25,14 @@ const {
   wantsFreshnessEvents,
   wantsMinimalResponse
 } = require('../shared/hubProtocol');
-const { isAuthorized, readJsonBody, sendJson, sendText, timingSafeEqualText } = require('../shared/http');
+const {
+  createSsrfGuardedFetch,
+  isAuthorized,
+  readJsonBody,
+  sendJson,
+  sendText,
+  timingSafeEqualText
+} = require('../shared/http');
 const { loadDotEnv, parseArgs, projectRoot, readJson, writeJsonAtomic } = require('../shared/config');
 const { renderMobileDashboardHtml, renderWebManifestJson } = require('../shared/hub/mobileDashboard');
 const {
@@ -36,6 +43,7 @@ const {
   nextDigestTimeMs
 } = require('../shared/notifications/advisors');
 const {
+  bindOperatorNotificationSecrets,
   detectorOptionsFromConfig,
   emptyNotificationDocument,
   hasActiveAlertTriggers,
@@ -43,6 +51,7 @@ const {
   normalizeNotificationConfig,
   notificationConfigFromEnv,
   notificationDocument,
+  notificationSecretBindingsFromConfig,
   redactNotificationConfig,
   validateNotificationConfigInput
 } = require('../shared/notifications/config');
@@ -126,6 +135,15 @@ function normalizeStoredDigest(rawDigest) {
   };
 }
 
+function normalizeStoredSecretBindings(raw) {
+  if (!isPlainObject(raw)) return { webhookOrigin: '', emailApiOrigin: '', smtpHost: '' };
+  return {
+    webhookOrigin: typeof raw.webhookOrigin === 'string' ? raw.webhookOrigin.trim().toLowerCase() : '',
+    emailApiOrigin: typeof raw.emailApiOrigin === 'string' ? raw.emailApiOrigin.trim().toLowerCase() : '',
+    smtpHost: typeof raw.smtpHost === 'string' ? raw.smtpHost.trim().toLowerCase() : ''
+  };
+}
+
 function normalizeStoredNotifications(raw, nowMs = Date.now()) {
   const src = isPlainObject(raw) ? raw : {};
   const rawDoc = isPlainObject(src.document) ? src.document : null;
@@ -138,6 +156,7 @@ function normalizeStoredNotifications(raw, nowMs = Date.now()) {
     : emptyNotificationDocument();
   return {
     document,
+    secretBindings: normalizeStoredSecretBindings(src.secretBindings),
     state: isPlainObject(src.state) ? normalizeResetDetectorState(src.state) : emptyResetDetectorState(),
     history: appendAlertHistory(Array.isArray(src.history) ? src.history : [], null),
     budget: normalizeStoredBudget(src.budget),
@@ -167,6 +186,7 @@ function createHub({
   notificationConfig = null,
   notificationSecrets = null,
   fetchImpl = null,
+  guardNotificationFetch = false,
   onLimitReset = null,
   now = Date.now,
   digestCheckIntervalMs = 60_000
@@ -189,13 +209,34 @@ function createHub({
   const fallbackNotificationConfig = isPlainObject(notificationConfig)
     ? normalizeNotificationConfig(notificationConfig)
     : null;
+  const rawStartupConfig = isPlainObject(notificationConfig) ? notificationConfig : null;
   let activeNotificationSecrets = normalizeNotificationSecrets(notificationSecrets);
+  const startupBindings = {
+    webhookOrigin: rawStartupConfig?.webhook?.url
+      ? notificationSecretBindingsFromConfig(fallbackNotificationConfig).webhookOrigin
+      : '',
+    emailApiOrigin: rawStartupConfig?.emailApi?.url
+      ? notificationSecretBindingsFromConfig(fallbackNotificationConfig).emailApiOrigin
+      : '',
+    smtpHost: rawStartupConfig?.smtp?.host
+      ? notificationSecretBindingsFromConfig(fallbackNotificationConfig).smtpHost
+      : ''
+  };
+  let operatorSecretBindings = {
+    webhookOrigin: startupBindings.webhookOrigin || store.notifications.secretBindings.webhookOrigin || '',
+    emailApiOrigin: startupBindings.emailApiOrigin || store.notifications.secretBindings.emailApiOrigin || '',
+    smtpHost: startupBindings.smtpHost || store.notifications.secretBindings.smtpHost || ''
+  };
 
   function resolveEffectiveNotificationConfig() {
     if (store.notifications.document.updatedAt) {
       return store.notifications.document.config;
     }
     return fallbackNotificationConfig || store.notifications.document.config;
+  }
+
+  function resolveBoundNotificationSecrets(cfg = resolveEffectiveNotificationConfig()) {
+    return bindOperatorNotificationSecrets(cfg, operatorSecretBindings, activeNotificationSecrets).secrets;
   }
 
   function effectiveDetectorOptions(cfg) {
@@ -230,10 +271,15 @@ function createHub({
     }
   }
 
+  const rawFetchImpl = fetchImpl || globalThis.fetch;
+  const guardedNetworkFetch = (!fetchImpl || guardNotificationFetch)
+    ? createSsrfGuardedFetch(rawFetchImpl, { allowLoopback: true })
+    : rawFetchImpl;
+  const initialNotifConfig = resolveEffectiveNotificationConfig();
   const notificationDispatcher = createNotificationDispatcher({
-    config: resolveEffectiveNotificationConfig(),
-    secrets: activeNotificationSecrets,
-    fetch: (...args) => (fetchImpl || globalThis.fetch)(...args),
+    config: initialNotifConfig,
+    secrets: resolveBoundNotificationSecrets(initialNotifConfig),
+    fetch: (...args) => guardedNetworkFetch(...args),
     createSmtpSender,
     onHistoryRecord: recordNotificationHistory,
     mutedUntilByProvider: () => store.notifications.mutes || {},
@@ -642,7 +688,7 @@ function createHub({
       ok: true,
       version: doc.version || 1,
       updatedAt: doc.updatedAt || '',
-      config: redactNotificationConfig(effectiveConfig, activeNotificationSecrets)
+      config: redactNotificationConfig(effectiveConfig, resolveBoundNotificationSecrets(effectiveConfig))
     };
   }
 
@@ -656,10 +702,11 @@ function createHub({
     if (isStaleNotificationWrite(currentDoc, baseUpdatedAt)) {
       const error = new Error('stale_write');
       error.code = 'stale_write';
+      const effCfg = resolveEffectiveNotificationConfig();
       error.current = {
         version: currentDoc.version || 1,
         updatedAt: currentDoc.updatedAt || '',
-        config: redactNotificationConfig(resolveEffectiveNotificationConfig(), activeNotificationSecrets)
+        config: redactNotificationConfig(effCfg, resolveBoundNotificationSecrets(effCfg))
       };
       throw error;
     }
@@ -673,18 +720,32 @@ function createHub({
     const nextDoc = notificationDocument(validation.config, {
       previousUpdatedAt: currentDoc.updatedAt
     });
+    const nextOrigins = notificationSecretBindingsFromConfig(nextDoc.config);
+    const nextBindings = {
+      webhookOrigin: operatorSecretBindings.webhookOrigin
+        || (activeNotificationSecrets.notifyWebhookBearerToken ? nextOrigins.webhookOrigin : ''),
+      emailApiOrigin: operatorSecretBindings.emailApiOrigin
+        || (activeNotificationSecrets.notifyEmailApiKey ? nextOrigins.emailApiOrigin : ''),
+      smtpHost: operatorSecretBindings.smtpHost
+        || (activeNotificationSecrets.notifySmtpPassword ? nextOrigins.smtpHost : '')
+    };
     const previousDoc = store.notifications.document;
+    const previousBindings = store.notifications.secretBindings;
     const previousSavedAt = store.savedAt;
     store.notifications.document = nextDoc;
+    store.notifications.secretBindings = nextBindings;
     try {
       persist();
     } catch (error) {
       store.notifications.document = previousDoc;
+      store.notifications.secretBindings = previousBindings;
       store.savedAt = previousSavedAt;
       throw error;
     }
-    notificationDispatcher.updateConfig(nextDoc.config, activeNotificationSecrets);
-    const redactedConfig = redactNotificationConfig(nextDoc.config, activeNotificationSecrets);
+    operatorSecretBindings = nextBindings;
+    const boundSecrets = resolveBoundNotificationSecrets(nextDoc.config);
+    notificationDispatcher.updateConfig(nextDoc.config, boundSecrets);
+    const redactedConfig = redactNotificationConfig(nextDoc.config, boundSecrets);
     broadcastNotifications(nextDoc.updatedAt, redactedConfig);
     return {
       ok: true,
@@ -696,7 +757,18 @@ function createHub({
 
   function updateNotificationSecrets(nextSecrets) {
     activeNotificationSecrets = normalizeNotificationSecrets(nextSecrets);
-    notificationDispatcher.updateConfig(resolveEffectiveNotificationConfig(), activeNotificationSecrets);
+    const effectiveConfig = resolveEffectiveNotificationConfig();
+    const currentOrigins = notificationSecretBindingsFromConfig(effectiveConfig);
+    // When the operator updates secrets in-process (e.g. Electron host mode
+    // notifications:saveConfig), bind active secrets to the current config destinations.
+    operatorSecretBindings = {
+      webhookOrigin: activeNotificationSecrets.notifyWebhookBearerToken ? currentOrigins.webhookOrigin : '',
+      emailApiOrigin: activeNotificationSecrets.notifyEmailApiKey ? currentOrigins.emailApiOrigin : '',
+      smtpHost: activeNotificationSecrets.notifySmtpPassword ? currentOrigins.smtpHost : ''
+    };
+    store.notifications.secretBindings = operatorSecretBindings;
+    try { persist(); } catch (_) {}
+    notificationDispatcher.updateConfig(effectiveConfig, resolveBoundNotificationSecrets(effectiveConfig));
   }
 
   function getNotificationHistory() {

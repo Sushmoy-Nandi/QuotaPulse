@@ -42,6 +42,8 @@ const { createSmtpSender: defaultCreateSmtpSender } = require('../../shared/noti
 
 const STATE_VERSION = 1;
 const MAX_DESKTOP_CYCLES = DEFAULT_MAX_NOTIFIED_CYCLES;
+const HUB_DESKTOP_NOTIFY_WINDOW_MS = 60_000;
+const HUB_DESKTOP_NOTIFY_MAX_PER_WINDOW = 8;
 const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
 function isPlainObject(value) {
@@ -161,6 +163,7 @@ function createElectronNotificationService({
   let liveAppLocale = '';
   let localUpdateQueue = Promise.resolve();
   let lastFailedDigestAttempt = { key: '', atMs: 0 };
+  let hubDesktopNotifyTimestamps = [];
 
   function loadStateOnce() {
     if (stateLoaded) return;
@@ -373,9 +376,16 @@ function createElectronNotificationService({
     const formatCfg = normalizeNotificationConfig(
       fromHub && isPlainObject(options?.hubConfig) ? options.hubConfig : settings?.notifications
     );
-    const quiet = isWithinQuietHours(formatCfg.quietHours, resolveNowMs(now), formatCfg.timeZone);
-    if (!fromHub && quiet.active && quiet.mode === 'suppress') {
+    const nowMs = resolveNowMs(now);
+    const quiet = isWithinQuietHours(formatCfg.quietHours, nowMs, formatCfg.timeZone);
+    if (quiet.active && quiet.mode === 'suppress') {
       return { ok: false, skipped: true, reason: 'quiet_hours', cycleKey };
+    }
+    if (fromHub) {
+      hubDesktopNotifyTimestamps = hubDesktopNotifyTimestamps.filter((ts) => (nowMs - ts) < HUB_DESKTOP_NOTIFY_WINDOW_MS);
+      if (hubDesktopNotifyTimestamps.length >= HUB_DESKTOP_NOTIFY_MAX_PER_WINDOW) {
+        return { ok: false, skipped: true, reason: 'rate_limited', cycleKey };
+      }
     }
     const desktopPayload = formatResetDesktopNotification(event, {
       timeZone: formatCfg.timeZone,
@@ -398,6 +408,9 @@ function createElectronNotificationService({
     });
     if (!result.ok) {
       return { ok: false, skipped: false, error: result.error, cycleKey };
+    }
+    if (fromHub) {
+      hubDesktopNotifyTimestamps.push(nowMs);
     }
     if (cycleKey) {
       recordDesktopNotified(cycleKey);

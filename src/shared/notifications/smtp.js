@@ -8,7 +8,8 @@ const crypto = require('node:crypto');
 const net = require('node:net');
 const tls = require('node:tls');
 
-const { DEFAULT_NOTIFICATION_CONFIG, validateEmailAddress } = require('./config');
+const { DEFAULT_NOTIFICATION_CONFIG, isBlockedWebhookHost, validateEmailAddress } = require('./config');
+const { safeDnsLookup } = require('../http');
 const { sanitizeHeaderValue } = require('./payload');
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -229,12 +230,13 @@ function isWrongTlsVersionError(error) {
 }
 
 class SmtpSession {
-  constructor({ host, port, tlsOptions, deadline, diagnostics }) {
+  constructor({ host, port, tlsOptions, deadline, diagnostics, lookup = safeDnsLookup }) {
     this.host = host;
     this.port = port;
     this.tlsOptions = tlsOptions && typeof tlsOptions === 'object' ? tlsOptions : {};
     this.deadline = deadline;
     this.diagnostics = diagnostics;
+    this.lookup = typeof lookup === 'function' ? lookup : safeDnsLookup;
     this.socket = null;
     this.encrypted = false;
     this.pendingBuffer = '';
@@ -342,7 +344,7 @@ class SmtpSession {
     this._checkDeadline();
     this.diagnostics.push(`Connecting TCP ${this.host}:${this.port}`);
     return new Promise((resolve, reject) => {
-      const socket = net.connect({ host: this.host, port: this.port });
+      const socket = net.connect({ host: this.host, port: this.port, lookup: this.lookup });
       this.socket = socket;
       const cleanup = () => {
         socket.off('connect', onConnect);
@@ -377,6 +379,7 @@ class SmtpSession {
       const opts = {
         host: this.host,
         port: this.port,
+        lookup: this.lookup,
         rejectUnauthorized: true,
         ...(net.isIP(this.host) ? {} : { servername: this.host }),
         ...this.tlsOptions
@@ -473,7 +476,7 @@ class SmtpSession {
       const line = await this.readLine();
       const match = /^(\d{3})([- ]?)(.*)$/.exec(line);
       if (!match) {
-        throw new Error(`Malformed SMTP response: ${line.slice(0, 120)}`);
+        throw new Error('Malformed SMTP response: peer did not return a valid SMTP reply');
       }
       const code = Number(match[1]);
       if (expectedCode === null) {
@@ -532,6 +535,7 @@ class SmtpSession {
 function createSmtpSender(config, options = {}) {
   const password = typeof options.password === 'string' ? options.password : '';
   const tlsOptions = options.tlsOptions || null;
+  const lookup = typeof options.lookup === 'function' ? options.lookup : safeDnsLookup;
   const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
     ? Math.floor(options.timeoutMs)
     : DEFAULT_TIMEOUT_MS;
@@ -547,6 +551,14 @@ function createSmtpSender(config, options = {}) {
         recipientsSent: 0,
         diagnostics: ['Invalid or missing SMTP host'],
         error: 'A valid SMTP host is required'
+      };
+    }
+    if (isBlockedWebhookHost(host)) {
+      return {
+        ok: false,
+        recipientsSent: 0,
+        diagnostics: ['SMTP host is not allowed'],
+        error: 'SMTP host is not allowed'
       };
     }
     if (!Number.isInteger(cfg.port) || cfg.port < 1 || cfg.port > 65535) {
@@ -607,7 +619,7 @@ function createSmtpSender(config, options = {}) {
 
     try {
       const openSession = async (protocolMode) => {
-        const s = new SmtpSession({ host, port: cfg.port, tlsOptions, deadline, diagnostics });
+        const s = new SmtpSession({ host, port: cfg.port, tlsOptions, deadline, diagnostics, lookup });
         try {
           if (protocolMode === 'tls') {
             await s.connectImplicitTls();
@@ -615,9 +627,9 @@ function createSmtpSender(config, options = {}) {
             await s.connectPlain();
           }
           const greeting = await s.readResponse();
-          diagnostics.push(`< ${greeting.code} ${greeting.lines[0] || ''}`.trim());
+          diagnostics.push(`< ${greeting.code}`);
           if (greeting.code !== 220) {
-            throw new Error(`Unexpected SMTP greeting (${greeting.code}): ${greeting.lines.join(' ').trim()}`);
+            throw new Error(`Unexpected SMTP greeting (${greeting.code})`);
           }
           return s;
         } catch (err) {

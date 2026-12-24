@@ -25,8 +25,23 @@ function isAllowedVerificationUrl(url, enterpriseHost = '') {
     return false;
   }
   if (parsed.protocol !== 'https:') return false;
+  if (parsed.username || parsed.password || parsed.hash) return false;
   if (verificationUrlHost(parsed) !== deviceFlowHost(enterpriseHost)) return false;
-  return parsed.pathname.startsWith('/login/device') || parsed.pathname.startsWith('/login/oauth');
+  const pathname = parsed.pathname.replace(/\/+$/, '') || '/';
+  if (pathname === '/login/device') {
+    for (const [key, value] of parsed.searchParams.entries()) {
+      if (key !== 'user_code') return false;
+      if (!/^[A-Za-z0-9-]{1,32}$/.test(value)) return false;
+    }
+    return true;
+  }
+  if (pathname === '/login/oauth/authorize' || pathname === '/login/oauth') {
+    for (const key of parsed.searchParams.keys()) {
+      if (!['client_id', 'scope', 'state', 'login'].includes(key)) return false;
+    }
+    return true;
+  }
+  return false;
 }
 
 function deviceCodeUrl(enterpriseHost) {

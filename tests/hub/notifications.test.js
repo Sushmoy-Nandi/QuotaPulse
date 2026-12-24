@@ -1410,15 +1410,15 @@ test('Node Hub POST /api/telegram/setup-webhook and POST /api/telegram/webhook e
     });
 
     // Unauthorized chat rejected.
-    const unauth = await postWebhook({ message: { chat: { id: 55555555 }, text: '/status' } });
+    const unauth = await postWebhook({ message: { from: { id: 55555555 }, chat: { id: 55555555, type: 'private' }, text: '/status' } });
     assert.equal(unauth.status, 200);
     assert.deepEqual(await unauth.json(), { ok: true, handled: false });
     assert.equal(calls.length, 0);
 
     // /status + /today + /mute claude 2h
-    assert.equal((await postWebhook({ message: { chat: { id: 123456789 }, text: '/status' } })).status, 200);
-    assert.equal((await postWebhook({ message: { chat: { id: 123456789 }, text: '/today' } })).status, 200);
-    assert.equal((await postWebhook({ message: { chat: { id: 123456789 }, text: '/mute claude 2h' } })).status, 200);
+    assert.equal((await postWebhook({ message: { from: { id: 123456789 }, chat: { id: 123456789, type: 'private' }, text: '/status' } })).status, 200);
+    assert.equal((await postWebhook({ message: { from: { id: 123456789 }, chat: { id: 123456789, type: 'private' }, text: '/today' } })).status, 200);
+    assert.equal((await postWebhook({ message: { from: { id: 123456789 }, chat: { id: 123456789, type: 'private' }, text: '/mute claude 2h' } })).status, 200);
     assert.equal(calls.length, 3);
     assert.match(calls[0].body.text, /Claude/);
     assert.match(calls[1].body.text, /250K/);

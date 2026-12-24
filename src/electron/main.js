@@ -19,7 +19,7 @@ const {
 const { installSafeStdout } = require('../shared/safeStdio');
 const { appVersion } = require('../shared/appVersion');
 const { macWidgetRuntimeSupport } = require('../shared/macSystemRequirements');
-const { exportFileSet, exportSignature, EXPORT_FILENAMES } = require('../shared/exporter');
+const { exportFileSet, exportSignature, sanitizeCsvTextForSpreadsheets, EXPORT_FILENAMES } = require('../shared/exporter');
 const { createDefaultTrayLayout, normalizeTrayLayout } = require('../shared/trayLayout');
 const fontSettingsApi = require('../shared/fontSettings');
 const motionPreferenceApi = require('./motionPreference');
@@ -175,17 +175,21 @@ const {
   installFailureErrorKind,
   latestFromUpdaterInfo,
   mergeLatestReleaseMetadata,
+  parseTag,
   providerUpdateCheckAvailability,
   resolveAppUpdateCheckError,
   shouldDownloadAutomaticAppUpdate,
   shouldSkipAppUpdateCheck,
   updateInstallQuitPolicy
 } = require('../shared/appUpdater');
+const { createSsrfGuardedFetch } = require('../shared/http');
 const cursorAuth = require('../shared/providers/cursor/auth');
 const cursorProbe = require('../shared/providers/cursor/probe');
 const opencodeWeb = require('../shared/providers/opencode/web');
 const {
   normalizeNotificationConfig,
+  normalizeSmtpHostKey,
+  notificationUrlOrigin,
   redactNotificationConfig,
   validateNotificationConfigInput
 } = require('../shared/notifications/config');
@@ -2379,7 +2383,7 @@ function ensureNotificationService() {
   if (!notificationService) {
     notificationService = createElectronNotificationService({
       stateFilePath: path.join(app.getPath('userData'), 'notification-state.json'),
-      fetch: electronLimitsFetch(),
+      fetch: createSsrfGuardedFetch(electronLimitsFetch(), { allowLoopback: true }),
       showDesktopNotification: showNativeDesktopNotification,
       getAppLocale: () => trayMenuLocale(),
       logger: {
@@ -2415,13 +2419,21 @@ function currentClientHubNotificationsCache() {
   return hubNotificationsCache;
 }
 
+function hubFetch(url, init = {}) {
+  return fetch(url, {
+    ...init,
+    redirect: 'error',
+    credentials: 'omit'
+  });
+}
+
 async function refreshHubNotificationsCache() {
   if (settings?.hubMode !== 'client') return null;
   const hubId = currentHubIdentity();
   const endpoint = notificationsEndpoint();
   if (!endpoint || !hubId) return null;
   try {
-    const response = await fetch(endpoint.url, {
+    const response = await hubFetch(endpoint.url, {
       headers: endpoint.headers,
       signal: AbortSignal.timeout(15_000)
     });
@@ -2499,6 +2511,95 @@ function migrateLegacyMimoCredentialFiles(accounts) {
     try { fs.rmdirSync(path.join(app.getPath('userData'), 'mimo-credentials')); } catch (_) {}
   } catch (error) {
     console.warn(`[credentials] Could not migrate MiMo credentials: ${error.message}`);
+  }
+}
+
+const BLOCKED_HUB_HOSTNAMES = new Set([
+  'metadata.google.internal',
+  'metadata.goog',
+  'instance-data',
+  '100.100.100.200'
+]);
+
+function isBlockedHubHost(hostname) {
+  const host = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!host) return true;
+  if (BLOCKED_HUB_HOSTNAMES.has(host)) return true;
+  if (host === '::' || host === '0:0:0:0:0:0:0:0') return true;
+  if (/^fe[89ab][0-9a-f]:/i.test(host)) return true;
+  if (/^::ffff:(?:0:|a9fe:|6464:64c8$)/i.test(host)) return true;
+  const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    const a = Number(ipv4Match[1]);
+    const b = Number(ipv4Match[2]);
+    if (a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (host === '100.100.100.200') return true;
+  }
+  return false;
+}
+
+function normalizeHubUrl(value) {
+  const raw = String(value || '').trim();
+  if (!raw || /[\u0000-\u001f\u007f]/.test(raw)) return '';
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch (_) {
+    return '';
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) return '';
+  if (isBlockedHubHost(parsed.hostname)) return '';
+  return parsed.toString().replace(/\/+$/, '');
+}
+
+function isSafeLocalDirectoryPath(value) {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 4096 || /[\u0000-\u001f\u007f]/.test(trimmed)) return false;
+  if (process.platform === 'win32') {
+    if (/^\\\\/.test(trimmed) || /^\/\//.test(trimmed)) return false;
+    return /^[A-Za-z]:[\\/]/.test(trimmed);
+  }
+  return path.isAbsolute(trimmed);
+}
+
+const approvedExportDirs = new Set();
+const approvedCustomScanPaths = new Set();
+
+function canonicalLocalPathKey(dir) {
+  const resolved = path.resolve(String(dir || '').trim());
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+function registerApprovedExportDir(dir) {
+  if (!isSafeLocalDirectoryPath(dir)) return '';
+  const trimmed = dir.trim();
+  approvedExportDirs.add(canonicalLocalPathKey(trimmed));
+  return trimmed;
+}
+
+function registerApprovedCustomScanPath(client, dir) {
+  const normalized = normalizeCustomScanPaths({ [client]: [dir] });
+  const accepted = normalized[client]?.[0] || '';
+  if (accepted) {
+    approvedCustomScanPaths.add(`${client}\0${canonicalLocalPathKey(accepted)}`);
+  }
+  return accepted;
+}
+
+function seedApprovedPathsFromSettings(loadedSettings) {
+  if (!loadedSettings || typeof loadedSettings !== 'object') return;
+  if (loadedSettings.exportDir) {
+    const safe = registerApprovedExportDir(loadedSettings.exportDir);
+    loadedSettings.exportDir = safe;
+  }
+  const scanPaths = normalizeCustomScanPaths(loadedSettings.customScanPaths);
+  for (const [client, dirs] of Object.entries(scanPaths)) {
+    for (const dir of dirs) {
+      approvedCustomScanPaths.add(`${client}\0${canonicalLocalPathKey(dir)}`);
+    }
   }
 }
 
@@ -2693,6 +2794,8 @@ function readSettings() {
       merged.opencodeProfiles = { default: { cookie: merged.opencodeCookie, enabled: true } };
     }
     migrateLegacyMimoCredentialFiles(merged.mimoManagedAccounts);
+    merged.hubUrl = normalizeHubUrl(merged.hubUrl);
+    seedApprovedPathsFromSettings(merged);
     Object.assign(merged, normalizeTrayModeSettings(merged));
     return normalizeWindowBehaviorSettings(merged);
   }
@@ -3309,7 +3412,7 @@ function effectiveHubConfig() {
     };
   }
   if (settings?.hubMode === 'client') {
-    const url = String(settings.hubUrl || '').trim();
+    const url = normalizeHubUrl(settings.hubUrl);
     return { url: url || null, secret: settings.secret || '' };
   }
   return { url: null, secret: '' };
@@ -3340,8 +3443,8 @@ function getHubInfo() {
 
 async function getHubBuildStatus() {
   if (settings?.hubMode !== 'client') return { status: 'notConfigured', runtime: '', hubUrl: '' };
-  const hubUrl = String(settings.hubUrl || '').trim();
-  return probeHubBuild(hubUrl);
+  const hubUrl = normalizeHubUrl(settings.hubUrl);
+  return probeHubBuild(hubUrl, { fetchImpl: hubFetch });
 }
 
 async function startEmbeddedHub() {
@@ -3362,6 +3465,7 @@ async function startEmbeddedHub() {
       notificationConfig: normalizeNotificationConfig(settings.notifications),
       notificationSecrets: svc.extractSecrets(settings),
       fetchImpl: electronLimitsFetch(),
+      guardNotificationFetch: true,
       onLimitReset: (event) => {
         try {
           const hubConfig = typeof hub.getNotifications === 'function' ? hub.getNotifications()?.config : null;
@@ -3418,7 +3522,7 @@ async function deleteDeviceFromHub(deviceId) {
   const { url: hubUrl, secret } = effectiveHubConfig();
   if (!hubUrl) return;
   const base = hubUrl.replace(/\/$/, '');
-  const response = await fetch(`${base}/api/devices/${encodeURIComponent(deviceId)}`, {
+  const response = await hubFetch(`${base}/api/devices/${encodeURIComponent(deviceId)}`, {
     method: 'DELETE',
     headers: secret ? { authorization: `Bearer ${secret}` } : {}
   });
@@ -3434,7 +3538,7 @@ async function postToHub(summary) {
     catch (error) { console.log(`[sync] cleanup of old deviceId ${stale} failed: ${error.message}`); }
   }
   const url = `${hubUrl.replace(/\/$/, '')}/api/ingest`;
-  const { response } = await postSyncPayload(fetch, url, {
+  const { response } = await postSyncPayload(hubFetch, url, {
     headers: {
       'content-type': 'application/json',
       [HUB_RESPONSE_HEADER]: HUB_RESPONSE_MINIMAL,
@@ -3606,7 +3710,13 @@ async function fetchSharedSubscriptions() {
   // lane open for the rest of the session, and every later read and save for that
   // hub behind it. fetch() has no deadline of its own, so it gets the same 15s
   // the other hub requests use.
-  const response = await fetch(endpoint.url, { headers: endpoint.headers, signal: AbortSignal.timeout(15_000) });
+  const fetchFn = typeof hubFetch === 'function' ? hubFetch : fetch;
+  const response = await fetchFn(endpoint.url, {
+    headers: endpoint.headers,
+    signal: AbortSignal.timeout(15_000),
+    redirect: 'error',
+    credentials: 'omit'
+  });
   if (!response.ok) throw new Error(`Hub ${response.status}: ${(await response.text()).slice(0, 200)}`);
   return response.json();
 }
@@ -3661,11 +3771,14 @@ async function writeSharedSubscriptionsNow(list, hub, baseUpdatedAt) {
   }
   const endpoint = subscriptionsEndpoint();
   if (!endpoint) throw new Error('hub not configured');
-  const response = await fetch(endpoint.url, {
+  const fetchFn = typeof hubFetch === 'function' ? hubFetch : fetch;
+  const response = await fetchFn(endpoint.url, {
     method: 'PUT',
     headers: { 'content-type': 'application/json', ...endpoint.headers },
     body: JSON.stringify({ subscriptions: list, baseUpdatedAt }),
-    signal: AbortSignal.timeout(15_000)
+    signal: AbortSignal.timeout(15_000),
+    redirect: 'error',
+    credentials: 'omit'
   });
   // Someone else wrote the list since this device last read it. Overwriting would
   // erase their records silently, and they exist nowhere else.
@@ -4174,6 +4287,7 @@ function historyResolverOptions() {
   return {
     aggregateHistory,
     embeddedHub,
+    fetchImpl: hubFetch,
     historyEnabled: settings?.historyEnabled !== false,
     hubMode: settings?.hubMode,
     hubUrl,
@@ -4622,21 +4736,30 @@ function startLocalCollector() {
   drainPendingRuntimeActions(deviceRuntimeHandle);
 }
 
-function scheduleStreamRetry(delayMs = 3000) {
+const MAX_SSE_BUFFER_BYTES = 8 * 1024 * 1024;
+let sseRetryAttempt = 0;
+
+function scheduleStreamRetry(delayMs = null) {
   if (sseRetryTimer) return;
-  sseRetryTimer = setTimeout(() => { sseRetryTimer = null; startStatsStream(); }, delayMs);
+  const effectiveDelay = Number.isFinite(delayMs)
+    ? Math.max(500, delayMs)
+    : Math.min(60_000, 3000 * (2 ** Math.min(sseRetryAttempt, 5)));
+  sseRetryAttempt += 1;
+  sseRetryTimer = setTimeout(() => { sseRetryTimer = null; startStatsStream(); }, effectiveDelay);
 }
 
-function stopStatsStream() {
+function stopStatsStream(options = {}) {
   if (sseAbortController) { try { sseAbortController.abort(); } catch (_) {} }
   sseAbortController = null;
   if (sseRetryTimer) { clearTimeout(sseRetryTimer); sseRetryTimer = null; }
+  if (options.resetBackoff !== false) sseRetryAttempt = 0;
 }
 
 function parseSseChunk(chunk) {
   let event = 'message';
   const dataLines = [];
-  for (const line of chunk.split('\n')) {
+  for (const rawLine of chunk.split('\n')) {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
     if (!line || line.startsWith(':')) continue;
     if (line.startsWith('event:')) event = line.slice(6).trim();
     else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
@@ -4646,7 +4769,7 @@ function parseSseChunk(chunk) {
 }
 
 async function startStatsStream(options = {}) {
-  stopStatsStream();
+  stopStatsStream({ resetBackoff: Boolean(options.resetSnapshot) });
   const generation = hubModeGeneration;
   const widgetProducerOwner = captureMacWidgetProducerOwner();
   if (settings?.hubMode !== 'client') return;
@@ -4661,7 +4784,7 @@ async function startStatsStream(options = {}) {
   const controller = new AbortController();
   sseAbortController = controller;
   try {
-    const response = await fetch(url, {
+    const response = await hubFetch(url, {
       headers: {
         accept: 'text/event-stream',
         [HUB_STREAM_HEADER]: HUB_STREAM_VERSION,
@@ -4675,17 +4798,35 @@ async function startStatsStream(options = {}) {
       scheduleStreamRetry();
       return;
     }
+    sseRetryAttempt = 0;
     sendStatus(true);
     void refreshHubNotificationsCache();
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
+    let pendingCr = false;
     for (;;) {
       if (!hubModeRequestIsCurrent(generation, 'client', cacheIdentity)) return;
       const { value, done } = await reader.read();
       if (!hubModeRequestIsCurrent(generation, 'client', cacheIdentity)) return;
       if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+      let decoded = decoder.decode(value, { stream: true });
+      if (pendingCr) {
+        decoded = `\r${decoded}`;
+        pendingCr = false;
+      }
+      if (decoded.endsWith('\r')) {
+        pendingCr = true;
+        decoded = decoded.slice(0, -1);
+      }
+      buffer += decoded.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      if (buffer.length > MAX_SSE_BUFFER_BYTES) {
+        try { await reader.cancel(); } catch (_) {}
+        try { controller.abort(); } catch (_) {}
+        sendStatus(false, classifyStreamFailure({ message: 'SSE stream frame exceeded buffer limit' }));
+        scheduleStreamRetry();
+        return;
+      }
       let idx;
       while ((idx = buffer.indexOf('\n\n')) !== -1) {
         const chunk = buffer.slice(0, idx);
@@ -5905,6 +6046,15 @@ function requestAppQuit() {
 // itself; callers pass only `periods` (privacy: devices/limits never enter).
 async function writeExportTo(dir, periods, options = {}) {
   if (!dir) return { ok: false, reason: 'no-dir' };
+  if (!isSafeLocalDirectoryPath(dir)) return { ok: false, reason: 'invalid-dir' };
+  try {
+    const existingStat = await fs.promises.lstat(dir);
+    if (existingStat.isSymbolicLink() || !existingStat.isDirectory()) {
+      return { ok: false, reason: 'invalid-dir' };
+    }
+  } catch (error) {
+    if (error?.code !== 'ENOENT') return { ok: false, reason: 'invalid-dir' };
+  }
   // Export remains lossless: local display aliases never rewrite exported IDs.
   const history = await getCompleteHistory().catch(() => null);
   // History unavailable (e.g. a transient hub fetch failure) is NOT the same as
@@ -5976,7 +6126,7 @@ async function fetchStats(options = {}) {
   const { url: hubUrl, secret } = effectiveHubConfig();
   if (!hubUrl) return withHistoryPreview(aggregateDevices([], 0), []);
   const url = `${hubUrl.replace(/\/$/, '')}/api/stats`;
-  const response = await fetch(url, { headers: secret ? { authorization: `Bearer ${secret}` } : {} });
+  const response = await hubFetch(url, { headers: secret ? { authorization: `Bearer ${secret}` } : {} });
   if (!response.ok) throw new Error(`Hub ${response.status}: ${(await response.text()).slice(0, 200)}`);
   const stats = await response.json();
   if (!hubModeRequestIsCurrent(requestGeneration, 'client', requestHubIdentity)) {
@@ -6392,10 +6542,11 @@ async function maybeDownloadAutomaticAppUpdate(updateState) {
 }
 
 function dismissAppUpdateVersion(version) {
-  if (typeof version !== 'string' || !version) return deriveAppUpdateState();
+  const validVersion = parseTag(version);
+  if (!validVersion) return deriveAppUpdateState();
   settings.appUpdate = {
     ...(settings.appUpdate || {}),
-    dismissedVersion: version
+    dismissedVersion: validVersion
   };
   saveSettings();
   sendAppUpdatePush();
@@ -6467,7 +6618,8 @@ async function installDownloadedAppUpdate() {
   if (!downloadedAppUpdateMatchesLatest({
     phase: appUpdateNativeState.phase,
     downloadedVersion: appUpdateNativeState.version,
-    latest
+    latest,
+    currentVersion: app.getVersion()
   })) return deriveAppUpdateState();
   // quitAndInstall goes through before-quit, and electron-updater owns the
   // restart from there. Stand the forced exit down or the installer never runs.
@@ -6513,11 +6665,11 @@ function isAllowedExternalUrl(value) {
   let parsed;
   try { parsed = new URL(String(value || '')); }
   catch (_) { return false; }
-  if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-    const rawHubUrl = typeof settings?.hubUrl === 'string' ? settings.hubUrl.trim() : '';
-    if (rawHubUrl) {
+  if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && settings?.hubMode === 'client') {
+    const safeHubUrl = normalizeHubUrl(settings?.hubUrl);
+    if (safeHubUrl) {
       try {
-        const hubParsed = new URL(rawHubUrl);
+        const hubParsed = new URL(safeHubUrl);
         if (
           (hubParsed.protocol === 'http:' || hubParsed.protocol === 'https:')
           && parsed.origin === hubParsed.origin
@@ -7104,7 +7256,7 @@ app.whenReady().then(() => {
         };
       }
       try {
-        const response = await fetch(endpoint.url, {
+        const response = await hubFetch(endpoint.url, {
           headers: endpoint.headers,
           signal: AbortSignal.timeout(15_000)
         });
@@ -7246,24 +7398,37 @@ app.whenReady().then(() => {
     }
 
     const nextConfig = validation.config;
+    const prevConfig = normalizeNotificationConfig(settings.notifications);
+    const prevWebhookOrigin = notificationUrlOrigin(prevConfig.webhook?.url);
+    const nextWebhookOrigin = notificationUrlOrigin(nextConfig.webhook?.url);
+    const webhookRetargeted = Boolean(prevWebhookOrigin && nextWebhookOrigin && prevWebhookOrigin !== nextWebhookOrigin);
+    const prevEmailApiOrigin = notificationUrlOrigin(prevConfig.emailApi?.url);
+    const nextEmailApiOrigin = notificationUrlOrigin(nextConfig.emailApi?.url);
+    const emailApiRetargeted = Boolean(prevEmailApiOrigin && nextEmailApiOrigin && prevEmailApiOrigin !== nextEmailApiOrigin);
+    const prevSmtpHost = normalizeSmtpHostKey(prevConfig.smtp?.host);
+    const nextSmtpHost = normalizeSmtpHostKey(nextConfig.smtp?.host);
+    const smtpRetargeted = Boolean(prevSmtpHost && nextSmtpHost && prevSmtpHost !== nextSmtpHost);
     const incomingSecrets = payload?.secrets && typeof payload.secrets === 'object' ? payload.secrets : {};
     const clearSet = new Set(Array.isArray(payload?.clearSecrets) ? payload.clearSecrets : []);
-    const resolveSecret = (existing, incoming, key, alias) => {
+    const resolveSecret = (existing, incoming, key, alias, retargeted = false) => {
       if (clearSet.has(key) || (alias && clearSet.has(alias))) return '';
       if (typeof incoming === 'string' && incoming.length > 0) return incoming;
+      if (retargeted) return '';
       return typeof existing === 'string' ? existing : '';
     };
     const nextSmtpPassword = resolveSecret(
       settings.notifySmtpPassword,
       incomingSecrets.notifySmtpPassword ?? incomingSecrets.smtpPassword,
       'notifySmtpPassword',
-      'smtpPassword'
+      'smtpPassword',
+      smtpRetargeted
     );
     const nextEmailApiKey = resolveSecret(
       settings.notifyEmailApiKey,
       incomingSecrets.notifyEmailApiKey ?? incomingSecrets.emailApiKey,
       'notifyEmailApiKey',
-      'emailApiKey'
+      'emailApiKey',
+      emailApiRetargeted
     );
     const nextTelegramBotToken = resolveSecret(
       settings.notifyTelegramBotToken,
@@ -7275,7 +7440,8 @@ app.whenReady().then(() => {
       settings.notifyWebhookBearerToken,
       incomingSecrets.notifyWebhookBearerToken ?? incomingSecrets.webhookBearerToken,
       'notifyWebhookBearerToken',
-      'webhookBearerToken'
+      'webhookBearerToken',
+      webhookRetargeted
     );
 
     if (settings.hubMode === 'client') {
@@ -7291,7 +7457,7 @@ app.whenReady().then(() => {
           : true
       };
       try {
-        const response = await fetch(endpoint.url, {
+        const response = await hubFetch(endpoint.url, {
           method: 'PUT',
           headers: {
             ...endpoint.headers,
@@ -7497,7 +7663,7 @@ app.whenReady().then(() => {
         return { ok: false, error: 'Hub is not configured', diagnostics: ['Hub is not configured'] };
       }
       try {
-        const response = await fetch(endpoint.url, {
+        const response = await hubFetch(endpoint.url, {
           method: 'POST',
           headers: {
             ...endpoint.headers,
@@ -7552,7 +7718,7 @@ app.whenReady().then(() => {
         return { ok: false, error: 'Hub is not configured', diagnostics: ['Hub is not configured'] };
       }
       try {
-        const response = await fetch(endpoint.url, {
+        const response = await hubFetch(endpoint.url, {
           method: 'POST',
           headers: {
             ...endpoint.headers,
@@ -7605,7 +7771,7 @@ app.whenReady().then(() => {
         return { ok: false, status: 0, snippet: '', error: 'Hub is not configured' };
       }
       try {
-        const response = await fetch(endpoint.url, {
+        const response = await hubFetch(endpoint.url, {
           method: 'POST',
           headers: {
             ...endpoint.headers,
@@ -7667,7 +7833,7 @@ app.whenReady().then(() => {
         return { ok: false, mode: 'client', history: [], error: 'Hub is not configured' };
       }
       try {
-        const response = await fetch(endpoint.url, {
+        const response = await hubFetch(endpoint.url, {
           headers: endpoint.headers,
           signal: AbortSignal.timeout(15_000)
         });
@@ -7715,7 +7881,7 @@ app.whenReady().then(() => {
         return { ok: false, error: 'Hub is not configured' };
       }
       try {
-        const response = await fetch(endpoint.url, {
+        const response = await hubFetch(endpoint.url, {
           method: 'POST',
           headers: {
             ...endpoint.headers,
@@ -7758,7 +7924,7 @@ app.whenReady().then(() => {
       };
     }
     try {
-      const response = await fetch(`${hubUrl.replace(/\/$/, '')}/api/telegram/setup-webhook`, {
+      const response = await hubFetch(`${hubUrl.replace(/\/$/, '')}/api/telegram/setup-webhook`, {
         method: 'POST',
         headers: {
           ...(secret ? { authorization: `Bearer ${secret}` } : {}),
@@ -7841,6 +8007,7 @@ app.whenReady().then(() => {
     delete normalizedPatch.workbuddyEndpoint;
     delete normalizedPatch.workbuddyLocalAppEnabled;
     delete normalizedPatch.customModelPricing;
+    delete normalizedPatch.appUpdate;
     // Account fields declared persist:'never' (managed account lists, profile
     // maps, workbuddy session fields) are stripped by the registry walk below.
     normalizeAccountPatch(patch, normalizedPatch);
@@ -7866,10 +8033,38 @@ app.whenReady().then(() => {
       delete normalizedPatch.notifyWebhookBearerToken;
     }
     if (patch.clients !== undefined) normalizedPatch.clients = clientsCsvForSetting(patch.clients, '');
+    if (patch.hubUrl !== undefined) normalizedPatch.hubUrl = normalizeHubUrl(patch.hubUrl);
+    if (patch.exportDir !== undefined) {
+      const requestedExportDir = typeof patch.exportDir === 'string' ? patch.exportDir.trim() : '';
+      if (!requestedExportDir) {
+        normalizedPatch.exportDir = '';
+      } else if (
+        isSafeLocalDirectoryPath(requestedExportDir)
+        && (
+          approvedExportDirs.has(canonicalLocalPathKey(requestedExportDir))
+          || (settings.exportDir && canonicalLocalPathKey(requestedExportDir) === canonicalLocalPathKey(settings.exportDir))
+        )
+      ) {
+        normalizedPatch.exportDir = requestedExportDir;
+      } else {
+        normalizedPatch.exportDir = settings.exportDir || '';
+      }
+    }
     if (patch.customScanPaths !== undefined) {
       const limitError = customScanPathLimitError(patch.customScanPaths);
       if (limitError) throw new Error(limitError);
-      normalizedPatch.customScanPaths = normalizeCustomScanPaths(patch.customScanPaths);
+      const requestedScanPaths = normalizeCustomScanPaths(patch.customScanPaths);
+      const currentScanPaths = normalizeCustomScanPaths(settings.customScanPaths);
+      const filteredScanPaths = {};
+      for (const [client, dirs] of Object.entries(requestedScanPaths)) {
+        const existingKeys = new Set((currentScanPaths[client] || []).map((dir) => canonicalLocalPathKey(dir)));
+        const allowedDirs = dirs.filter((dir) => {
+          const key = canonicalLocalPathKey(dir);
+          return existingKeys.has(key) || approvedCustomScanPaths.has(`${client}\0${key}`);
+        });
+        if (allowedDirs.length > 0) filteredScanPaths[client] = allowedDirs;
+      }
+      normalizedPatch.customScanPaths = filteredScanPaths;
     }
     if (patch.vendorColors !== undefined) normalizedPatch.vendorColors = migrateVendorColors(patch.vendorColors);
     if (patch.collectionMode !== undefined) normalizedPatch.collectionMode = normalizeCollectionMode(patch.collectionMode, settings.collectionMode);
@@ -7882,11 +8077,14 @@ app.whenReady().then(() => {
       ...settings,
       ...normalizedPatch,
       hubMode: patch.hubMode !== undefined ? normalizeHubMode(patch.hubMode, settings.hubMode) : settings.hubMode,
+      hubUrl: normalizedPatch.hubUrl !== undefined ? normalizedPatch.hubUrl : normalizeHubUrl(settings.hubUrl),
       hubHostPort: patch.hubHostPort !== undefined ? normalizeHubPort(patch.hubHostPort, settings.hubHostPort) : settings.hubHostPort,
       hubHostSecret: patch.hubHostSecret !== undefined ? String(patch.hubHostSecret) : settings.hubHostSecret,
       deviceId: (patch.deviceId !== undefined ? String(patch.deviceId).trim() : settings.deviceId) || defaultDeviceId(),
       clients: patch.clients !== undefined ? clientsCsvForSetting(patch.clients, '') : clientsCsvForSetting(settings.clients, DEFAULT_CLIENTS),
-      customScanPaths: normalizeCustomScanPaths(patch.customScanPaths ?? settings.customScanPaths),
+      customScanPaths: normalizedPatch.customScanPaths !== undefined
+        ? normalizedPatch.customScanPaths
+        : normalizeCustomScanPaths(settings.customScanPaths),
       refreshMs: Math.max(5000, Number(patch.refreshMs ?? settings.refreshMs ?? 15000)),
       glassOpacity: Math.max(0, Math.min(100, Number(patch.glassOpacity ?? settings.glassOpacity ?? 68))),
       glassBlur: Math.max(0, Math.min(100, Number(patch.glassBlur ?? settings.glassBlur ?? 32))),
@@ -8020,6 +8218,11 @@ app.whenReady().then(() => {
     }, windowBehaviorSelection(normalizedPatch));
     settings.archivedClientUsage = normalizeArchivedClientUsage(settings.archivedClientUsage);
     if (settings.clients !== previousClients) updateArchivedClientUsage(previousClients, settings.clients);
+    const prevCopilotHost = String(previousSettingsState?.copilotEnterpriseHost || '').trim().toLowerCase();
+    const nextCopilotHost = String(settings?.copilotEnterpriseHost || '').trim().toLowerCase();
+    if (prevCopilotHost !== nextCopilotHost && patch?.copilotApiToken === undefined) {
+      settings.copilotApiToken = '';
+    }
     delete settings.edgeDrawerEnabled;
     try {
       saveSettings({ throwOnError: true });
@@ -8280,7 +8483,9 @@ app.whenReady().then(() => {
       defaultPath: settings.exportDir || app.getPath('home')
     });
     if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true };
-    return { ok: true, dir: result.filePaths[0] };
+    const picked = registerApprovedExportDir(result.filePaths[0]);
+    if (!picked) return { ok: false, canceled: false, error: 'unsupported-path' };
+    return { ok: true, dir: picked };
   });
   function sanitizeExportFilename(rawName, ext, fallback) {
     const base = path.basename(String(rawName || '')).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim();
@@ -8301,7 +8506,7 @@ app.whenReady().then(() => {
       return { ok: false, canceled: true };
     }
     try {
-      await fs.promises.writeFile(result.filePath, csvText, 'utf8');
+      await fs.promises.writeFile(result.filePath, sanitizeCsvTextForSpreadsheets(csvText), 'utf8');
       return { ok: true, canceled: false, filePath: result.filePath };
     } catch (error) {
       return { ok: false, canceled: false, error: error?.message || 'Could not write CSV file' };
@@ -8444,9 +8649,9 @@ app.whenReady().then(() => {
     });
     if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true };
     const dir = result.filePaths[0];
-    const normalized = normalizeCustomScanPaths({ [client]: [dir] });
-    if (!normalized[client]?.[0]) return { ok: false, error: 'unsupported-path' };
-    return { ok: true, dir: normalized[client][0] };
+    const accepted = registerApprovedCustomScanPath(client, dir);
+    if (!accepted) return { ok: false, error: 'unsupported-path' };
+    return { ok: true, dir: accepted };
   });
   // The renderer sends a client id, never a path: anything it could send would
   // otherwise become an arbitrary filesystem open.

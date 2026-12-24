@@ -2342,7 +2342,32 @@ const DASHBOARD_CLIENT_JS = `(function () {
     el.remoteMuteChips.replaceChildren(frag);
   }
 
+  function revokeLocalSessionToSignin() {
+    stopAutoRefresh();
+    state.secret = '';
+    clearDashboardDom();
+    setDashboardBanner('');
+    setSigninError('');
+    el.secretInput.value = '';
+    updateSignoutVisibility();
+    showView('signin');
+  }
+
+  function ensureActiveSession() {
+    if (!state.secretRequired) return true;
+    const stored = readSavedSecret();
+    if (!stored) {
+      if (state.secret) revokeLocalSessionToSignin();
+      return false;
+    }
+    if (stored !== state.secret) {
+      state.secret = stored;
+    }
+    return true;
+  }
+
   async function toggleProviderMute(providerId, shouldMute) {
+    if (!ensureActiveSession()) return;
     if (state.remoteBusy) return;
     state.remoteBusy = true;
     renderRemoteControls(state.stats || {}, Date.now());
@@ -2375,6 +2400,7 @@ const DASHBOARD_CLIENT_JS = `(function () {
   }
 
   async function toggleQuietHoursRemote() {
+    if (!ensureActiveSession()) return;
     if (state.remoteBusy || !state.notifDoc || !state.notifDoc.config) return;
     state.remoteBusy = true;
     renderRemoteControls(state.stats || {}, Date.now());
@@ -2410,6 +2436,7 @@ const DASHBOARD_CLIENT_JS = `(function () {
   }
 
   async function sendDigestNowRemote() {
+    if (!ensureActiveSession()) return;
     if (state.remoteBusy) return;
     state.remoteBusy = true;
     renderRemoteControls(state.stats || {}, Date.now());
@@ -2590,6 +2617,14 @@ const DASHBOARD_CLIENT_JS = `(function () {
 
   function authHeaders() {
     const headers = { Accept: 'application/json' };
+    if (state.secretRequired) {
+      const stored = readSavedSecret();
+      if (!stored) {
+        state.secret = '';
+        return headers;
+      }
+      state.secret = stored;
+    }
     if (state.secret) {
       headers.Authorization = 'Bearer ' + state.secret;
     }
@@ -2639,6 +2674,7 @@ const DASHBOARD_CLIENT_JS = `(function () {
 
   async function refreshData(options) {
     const opts = options || {};
+    if (!opts.fromSignin && !ensureActiveSession()) return false;
     if (state.isRefreshing) return false;
     state.isRefreshing = true;
     el.refreshBtn.disabled = true;
@@ -2835,11 +2871,27 @@ const DASHBOARD_CLIENT_JS = `(function () {
 
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible' && !el.viewDashboard.classList.contains('hidden')) {
+      if (!ensureActiveSession()) return;
       if (!state.lastSuccessAt || Date.now() - state.lastSuccessAt >= RESUME_REFRESH_MIN_GAP_MS) {
         void refreshData({ silent: true });
       }
     }
   });
+
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('storage', function (event) {
+      if (!event || event.key === null || event.key === SECRET_STORAGE_KEY) {
+        const nextSecret = readSavedSecret();
+        if (!nextSecret) {
+          if (state.secretRequired) revokeLocalSessionToSignin();
+        } else if (nextSecret !== state.secret) {
+          state.secret = nextSecret;
+          updateSignoutVisibility();
+          void refreshData({ silent: true });
+        }
+      }
+    });
+  }
 
   applyStaticLabels();
   void boot();

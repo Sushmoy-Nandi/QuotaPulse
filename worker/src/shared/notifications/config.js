@@ -433,7 +433,162 @@ function detectorOptionsFromConfig(config) {
   };
 }
 
-function isBlockedWebhookHost(rawHostname) {
+function parseIpv4Part(part) {
+  if (!part) return null;
+  let value;
+  if (/^0x[0-9a-f]+$/i.test(part)) {
+    value = Number.parseInt(part.slice(2), 16);
+  } else if (/^0[0-7]+$/.test(part)) {
+    value = Number.parseInt(part.slice(1), 8);
+  } else if (/^\d+$/.test(part)) {
+    value = Number.parseInt(part, 10);
+  } else {
+    return null;
+  }
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function parseIpv4Octets(host) {
+  if (typeof host !== 'string' || !host || host.includes(':')) return null;
+  const parts = host.split('.');
+  if (parts.length < 1 || parts.length > 4) return null;
+  const nums = [];
+  for (const part of parts) {
+    const parsed = parseIpv4Part(part);
+    if (parsed === null) return null;
+    nums.push(parsed);
+  }
+  if (nums.length === 1) {
+    const n = nums[0];
+    if (n > 0xffffffff) return null;
+    return [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
+  }
+  if (nums.length === 2) {
+    if (nums[0] > 0xff || nums[1] > 0xffffff) return null;
+    return [nums[0], (nums[1] >>> 16) & 0xff, (nums[1] >>> 8) & 0xff, nums[1] & 0xff];
+  }
+  if (nums.length === 3) {
+    if (nums[0] > 0xff || nums[1] > 0xff || nums[2] > 0xffff) return null;
+    return [nums[0], nums[1], (nums[2] >>> 8) & 0xff, nums[2] & 0xff];
+  }
+  if (nums.some((n) => n > 0xff)) return null;
+  return nums;
+}
+
+function isBlockedIpv4Octets(octets, options = {}) {
+  const allowLoopback = options.allowLoopback !== false;
+  const [a, b, c] = octets;
+  if (a === 0) return true; // 0.0.0.0/8 unspecified / this-network
+  if (a === 10) return true; // 10.0.0.0/8 RFC 1918 private
+  if (a === 100 && (b & 0xc0) === 64) return true; // 100.64.0.0/10 RFC 6598 CGNAT (incl. 100.100.100.200)
+  if (a === 127) return !allowLoopback; // 127.0.0.0/8 loopback
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local / cloud IMDS
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 RFC 1918 private
+  if (a === 192 && b === 0 && c === 0) return true; // 192.0.0.0/24 IETF protocol assignments
+  if (a === 192 && b === 0 && c === 2) return true; // 192.0.2.0/24 TEST-NET-1
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16 RFC 1918 private
+  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 benchmarking
+  if (a === 198 && b === 51 && c === 100) return true; // 198.51.100.0/24 TEST-NET-2
+  if (a === 203 && b === 0 && c === 113) return true; // 203.0.113.0/24 TEST-NET-3
+  if (a >= 224) return true; // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved + 255.255.255.255
+  return false;
+}
+
+function parseIpv6Groups(rawHost) {
+  if (typeof rawHost !== 'string' || !rawHost.includes(':')) return null;
+  let host = rawHost;
+  const zoneIdx = host.indexOf('%');
+  if (zoneIdx >= 0) host = host.slice(0, zoneIdx);
+  if (!host) return null;
+
+  const doubleColonParts = host.split('::');
+  if (doubleColonParts.length > 2) return null;
+
+  const parseSide = (side, allowIpv4Tail) => {
+    if (!side) return [];
+    const tokens = side.split(':');
+    const out = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i];
+      if (!token) return null;
+      if (token.includes('.')) {
+        if (!allowIpv4Tail || i !== tokens.length - 1) return null;
+        const octets = parseIpv4Octets(token);
+        if (!octets || token.split('.').length !== 4) return null;
+        out.push((octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3]);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/i.test(token)) return null;
+        out.push(Number.parseInt(token, 16));
+      }
+    }
+    return out;
+  };
+
+  if (doubleColonParts.length === 1) {
+    const groups = parseSide(host, true);
+    return groups && groups.length === 8 ? groups : null;
+  }
+
+  const left = parseSide(doubleColonParts[0], false);
+  const right = parseSide(doubleColonParts[1], true);
+  if (!left || !right) return null;
+  const fill = 8 - (left.length + right.length);
+  if (fill < 1) return null;
+  return [...left, ...new Array(fill).fill(0), ...right];
+}
+
+function isBlockedIpv6Groups(groups, options = {}) {
+  const allowLoopback = options.allowLoopback !== false;
+  const [g0, g1, g2, g3, g4, g5, g6, g7] = groups;
+  const allZeroPrefix6 = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0;
+  // ::/128 unspecified
+  if (allZeroPrefix6 && g6 === 0 && g7 === 0) return true;
+  // ::1/128 loopback
+  if (allZeroPrefix6 && g6 === 0 && g7 === 1) return !allowLoopback;
+  // ::/96 deprecated IPv4-compatible IPv6 (e.g. ::169.254.169.254)
+  if (allZeroPrefix6) {
+    const embedded = [(g6 >>> 8) & 0xff, g6 & 0xff, (g7 >>> 8) & 0xff, g7 & 0xff];
+    return isBlockedIpv4Octets(embedded, options) || true;
+  }
+  // ::ffff:0:0/96 IPv4-mapped IPv6
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) {
+    const embedded = [(g6 >>> 8) & 0xff, g6 & 0xff, (g7 >>> 8) & 0xff, g7 & 0xff];
+    return isBlockedIpv4Octets(embedded, options);
+  }
+  // ::ffff:0:0:0/96 SIIT IPv4-translated IPv6 (e.g. ::ffff:0:100.100.100.200)
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0xffff && g5 === 0) {
+    const embedded = [(g6 >>> 8) & 0xff, g6 & 0xff, (g7 >>> 8) & 0xff, g7 & 0xff];
+    return isBlockedIpv4Octets(embedded, options);
+  }
+  // 64:ff9b::/96 NAT64 well-known prefix (e.g. 64:ff9b::169.254.169.254)
+  if (g0 === 0x0064 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) {
+    const embedded = [(g6 >>> 8) & 0xff, g6 & 0xff, (g7 >>> 8) & 0xff, g7 & 0xff];
+    return isBlockedIpv4Octets(embedded, options);
+  }
+  // 64:ff9b:1::/48 NAT64 local-use prefix
+  if (g0 === 0x0064 && g1 === 0xff9b && g2 === 0x0001) return true;
+  // 2002::/16 6to4
+  if (g0 === 0x2002) {
+    const embedded = [(g1 >>> 8) & 0xff, g1 & 0xff, (g2 >>> 8) & 0xff, g2 & 0xff];
+    return isBlockedIpv4Octets(embedded, options);
+  }
+  // 2001:0000::/32 Teredo tunneling
+  if (g0 === 0x2001 && g1 === 0x0000) return true;
+  // 100::/64 discard-only
+  if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) return true;
+  // fc00::/7 ULA (includes fd00:ec2::254)
+  if ((g0 & 0xfe00) === 0xfc00) return true;
+  // fe80::/10 link-local
+  if ((g0 & 0xffc0) === 0xfe80) return true;
+  // fec0::/10 deprecated site-local
+  if ((g0 & 0xffc0) === 0xfec0) return true;
+  // ff00::/8 multicast
+  if ((g0 & 0xff00) === 0xff00) return true;
+  return false;
+}
+
+function isBlockedWebhookHost(rawHostname, options = {}) {
+  const allowLoopback = options.allowLoopback !== false;
   let host = String(rawHostname || '').trim().toLowerCase();
   if (host.startsWith('[') && host.endsWith(']')) {
     host = host.slice(1, -1);
@@ -443,6 +598,9 @@ function isBlockedWebhookHost(rawHostname) {
   }
   if (!host) return true;
   if (BLOCKED_WEBHOOK_HOSTS.has(host)) return true;
+  if (host === 'localhost' || host.endsWith('.localhost')) {
+    return !allowLoopback;
+  }
   if (
     host.endsWith('.metadata.google.internal')
     || host.endsWith('.metadata.goog')
@@ -450,15 +608,14 @@ function isBlockedWebhookHost(rawHostname) {
   ) {
     return true;
   }
-  if (/^169\.254\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
-  if (/^::ffff:(?:0:)?169\.254\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
-  if (/^::ffff:(?:0:)?a9fe:[0-9a-f]{1,4}$/.test(host)) return true;
-  if (/^(?:0+:)+0+$/.test(host)) return true;
-  if (/^fe[89ab][0-9a-f]:/.test(host)) return true;
+  const ipv4 = parseIpv4Octets(host);
+  if (ipv4) return isBlockedIpv4Octets(ipv4, { allowLoopback });
+  const ipv6 = parseIpv6Groups(host);
+  if (ipv6) return isBlockedIpv6Groups(ipv6, { allowLoopback });
   return false;
 }
 
-function validateWebhookUrl(url) {
+function validateWebhookUrl(url, options = {}) {
   if (typeof url !== 'string') {
     return { ok: false, error: 'Webhook URL must be a string' };
   }
@@ -484,10 +641,79 @@ function validateWebhookUrl(url) {
   if (!parsed.hostname || /\s/.test(parsed.hostname)) {
     return { ok: false, error: 'Webhook URL must include a valid hostname' };
   }
-  if (isBlockedWebhookHost(parsed.hostname)) {
+  if (isBlockedWebhookHost(parsed.hostname, options)) {
     return { ok: false, error: 'Webhook URL host is not allowed' };
   }
   return { ok: true, url: parsed.toString() };
+}
+
+function notificationUrlOrigin(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return '';
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return parsed.origin.toLowerCase();
+  } catch (_) {
+    return '';
+  }
+}
+
+function normalizeSmtpHostKey(rawHost) {
+  let host = normalizeHost(rawHost).toLowerCase();
+  if (host.startsWith('[') && host.endsWith(']')) {
+    host = host.slice(1, -1);
+  }
+  while (host.endsWith('.')) {
+    host = host.slice(0, -1);
+  }
+  return host;
+}
+
+function notificationSecretBindingsFromConfig(config) {
+  const cfg = normalizeNotificationConfig(config);
+  return {
+    webhookOrigin: notificationUrlOrigin(cfg.webhook?.url),
+    emailApiOrigin: notificationUrlOrigin(cfg.emailApi?.url),
+    smtpHost: normalizeSmtpHostKey(cfg.smtp?.host)
+  };
+}
+
+function normalizeNotificationSecrets(raw) {
+  const src = isPlainObject(raw) ? raw : {};
+  return {
+    notifySmtpPassword: typeof src.notifySmtpPassword === 'string' ? src.notifySmtpPassword : '',
+    notifyEmailApiKey: typeof src.notifyEmailApiKey === 'string' ? src.notifyEmailApiKey.trim() : '',
+    notifyTelegramBotToken: typeof src.notifyTelegramBotToken === 'string' ? src.notifyTelegramBotToken.trim() : '',
+    notifyWebhookBearerToken: typeof src.notifyWebhookBearerToken === 'string' ? src.notifyWebhookBearerToken.trim() : ''
+  };
+}
+
+function bindOperatorNotificationSecrets(effectiveConfig, bindings, secrets) {
+  const normalizedSecrets = normalizeNotificationSecrets(secrets);
+  const effective = normalizeNotificationConfig(effectiveConfig);
+  const current = notificationSecretBindingsFromConfig(effective);
+  const pinned = isPlainObject(bindings) ? bindings : {};
+  const pinnedWebhook = typeof pinned.webhookOrigin === 'string' ? pinned.webhookOrigin.trim().toLowerCase() : '';
+  const pinnedEmailApi = typeof pinned.emailApiOrigin === 'string' ? pinned.emailApiOrigin.trim().toLowerCase() : '';
+  const pinnedSmtpHost = typeof pinned.smtpHost === 'string' ? normalizeSmtpHostKey(pinned.smtpHost) : '';
+
+  const webhookAllowed = !pinnedWebhook || (current.webhookOrigin && current.webhookOrigin === pinnedWebhook);
+  const emailApiAllowed = !pinnedEmailApi || (current.emailApiOrigin && current.emailApiOrigin === pinnedEmailApi);
+  const smtpAllowed = !pinnedSmtpHost || (current.smtpHost && current.smtpHost === pinnedSmtpHost);
+
+  return {
+    secrets: {
+      notifySmtpPassword: smtpAllowed ? normalizedSecrets.notifySmtpPassword : '',
+      notifyEmailApiKey: emailApiAllowed ? normalizedSecrets.notifyEmailApiKey : '',
+      notifyTelegramBotToken: normalizedSecrets.notifyTelegramBotToken,
+      notifyWebhookBearerToken: webhookAllowed ? normalizedSecrets.notifyWebhookBearerToken : ''
+    },
+    withheld: {
+      smtpPassword: Boolean(normalizedSecrets.notifySmtpPassword && !smtpAllowed),
+      emailApiKey: Boolean(normalizedSecrets.notifyEmailApiKey && !emailApiAllowed),
+      webhookBearerToken: Boolean(normalizedSecrets.notifyWebhookBearerToken && !webhookAllowed)
+    }
+  };
 }
 
 function normalizeMutedProviders(value) {
@@ -676,7 +902,8 @@ function normalizeNotificationConfig(input) {
   };
 }
 
-function validateNotificationConfigInput(input) {
+function validateNotificationConfigInput(input, options = {}) {
+  const urlOptions = { allowLoopback: options.allowLoopback !== false };
   const raw = isPlainObject(input) ? input : {};
   const rawSmtp = isPlainObject(raw.smtp) ? raw.smtp : {};
   const rawEmailApi = isPlainObject(raw.emailApi) ? raw.emailApi : {};
@@ -697,7 +924,7 @@ function validateNotificationConfigInput(input) {
 
   const rawWebhookUrl = typeof rawWebhook.url === 'string' ? rawWebhook.url : '';
   if (raw.webhookEnabled || rawWebhookUrl.trim()) {
-    const check = validateWebhookUrl(rawWebhookUrl);
+    const check = validateWebhookUrl(rawWebhookUrl, urlOptions);
     if (!check.ok) {
       errors.push({ field: 'webhook.url', message: check.error });
     }
@@ -705,12 +932,21 @@ function validateNotificationConfigInput(input) {
 
   const rawEmailApiUrl = typeof rawEmailApi.url === 'string' ? rawEmailApi.url : '';
   if (rawEmailApiUrl.trim()) {
-    const check = validateWebhookUrl(rawEmailApiUrl);
+    const check = validateWebhookUrl(rawEmailApiUrl, urlOptions);
     if (!check.ok) {
       errors.push({ field: 'emailApi.url', message: check.error });
     }
   } else if (raw.emailEnabled && emailTransport === 'api' && emailApiProvider === 'custom') {
     errors.push({ field: 'emailApi.url', message: 'Email API URL is required' });
+  }
+
+  const rawSmtpHost = typeof rawSmtp.host === 'string' ? rawSmtp.host.trim() : '';
+  if (rawSmtpHost) {
+    if (/[\r\n\u0000-\u001f\u007f\s]/.test(rawSmtpHost) || rawSmtpHost.length > 253) {
+      errors.push({ field: 'smtp.host', message: 'Invalid SMTP host' });
+    } else if (isBlockedWebhookHost(rawSmtpHost, urlOptions)) {
+      errors.push({ field: 'smtp.host', message: 'SMTP host is not allowed' });
+    }
   }
 
   if (typeof rawSmtp.fromAddr === 'string' && rawSmtp.fromAddr.trim()) {
@@ -1120,15 +1356,21 @@ module.exports = {
   NOTIFICATION_LANGUAGES,
   QUIET_HOURS_MODES,
   STATUS_COLOR_KEYS,
+  bindOperatorNotificationSecrets,
   detectorOptionsFromConfig,
   emptyNotificationDocument,
   hasActiveAlertTriggers,
+  isBlockedWebhookHost,
   isStaleNotificationWrite,
   normalizeNotificationConfig,
   normalizeNotificationLanguage,
+  normalizeNotificationSecrets,
+  normalizeSmtpHostKey,
   normalizeStatusColors,
   notificationConfigFromEnv,
   notificationDocument,
+  notificationSecretBindingsFromConfig,
+  notificationUrlOrigin,
   parseRecipients,
   parseTelegramChatIds,
   parseUsageThresholds,

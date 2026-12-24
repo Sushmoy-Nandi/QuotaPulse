@@ -302,7 +302,13 @@ async function postSyncPayload(fetchFn, url, { headers = {}, summary, logger } =
       .join(', ');
     logger(`project detail omitted for sync (${omitted}); payload reduced to ${serialized.bytes} bytes (budget ${SYNC_PAYLOAD_BUDGET_BYTES})`);
   }
-  let response = await fetchFn(url, { method: 'POST', headers, body: serialized.body });
+  let response = await fetchFn(url, {
+    method: 'POST',
+    headers,
+    body: serialized.body,
+    redirect: 'error',
+    credentials: 'omit'
+  });
   const retrySerialized = response.status === 413
     ? serializeSyncPayload(summary, {
         omitHistoryTokenComponents: true,
@@ -317,7 +323,13 @@ async function postSyncPayload(fetchFn, url, { headers = {}, summary, logger } =
     if (typeof logger === 'function') {
       logger('hub rejected the payload; retrying once without additive History components or all-time projects');
     }
-    response = await fetchFn(url, { method: 'POST', headers, body: serialized.body });
+    response = await fetchFn(url, {
+      method: 'POST',
+      headers,
+      body: serialized.body,
+      redirect: 'error',
+      credentials: 'omit'
+    });
   }
   return { response, payload: serialized.payload, retried: canRetryReduced };
 }

@@ -14,7 +14,11 @@ async function probeHubBuild(hubUrl, options = {}) {
   const timeoutMs = Math.max(250, Number(options.timeoutMs) || 5000);
   const signal = options.signal || AbortSignal.timeout(timeoutMs);
   try {
-    const response = await fetchImpl(`${base}/api/health`, { signal });
+    const response = await fetchImpl(`${base}/api/health`, {
+      signal,
+      redirect: 'error',
+      credentials: 'omit'
+    });
     if (!response.ok) return { status: 'unavailable', runtime: '', hubUrl: base };
     const payload = await response.json();
     if (payload?.role !== 'hub') return { status: 'unavailable', runtime: '', hubUrl: base };

@@ -1842,15 +1842,20 @@ test('Worker POST /api/telegram/setup-webhook and POST /api/telegram/webhook enf
     body: JSON.stringify(update)
   }));
 
-  // 3. Unauthorized chat ID is rejected with zero outbound calls and zero mute changes.
-  const unauthChatRes = await postWebhook({ message: { chat: { id: 999999999 }, text: '/mute codex 2h' } });
+  // 3. Unauthorized chat ID and unauthorized sender are rejected with zero outbound calls and zero mute changes.
+  const unauthChatRes = await postWebhook({ message: { from: { id: 999999999 }, chat: { id: 999999999, type: 'private' }, text: '/mute codex 2h' } });
   assert.equal(unauthChatRes.status, 200);
   assert.deepEqual(await unauthChatRes.json(), { ok: true, handled: false });
   assert.equal(outbound.length, 0);
   assert.equal(state.map.get('notifications:mutes'), undefined);
 
+  const missingActorRes = await postWebhook({ message: { chat: { id: 123456789, type: 'private' }, text: '/status' } });
+  assert.equal(missingActorRes.status, 200);
+  assert.deepEqual(await missingActorRes.json(), { ok: true, handled: false });
+  assert.equal(outbound.length, 0);
+
   // 4. /status replies with live Codex quota status.
-  const statusRes = await postWebhook({ message: { chat: { id: 123456789 }, text: '/status' } });
+  const statusRes = await postWebhook({ message: { from: { id: 123456789 }, chat: { id: 123456789, type: 'private' }, text: '/status' } });
   assert.equal(statusRes.status, 200);
   assert.deepEqual(await statusRes.json(), { ok: true, handled: true });
   assert.equal(outbound.length, 1);
@@ -1860,14 +1865,14 @@ test('Worker POST /api/telegram/setup-webhook and POST /api/telegram/webhook enf
   assert.match(outbound[0].body.text, /Codex/);
 
   // 5. /today replies with today's usage and spend.
-  const todayRes = await postWebhook({ message: { chat: { id: 123456789 }, text: '/today' } });
+  const todayRes = await postWebhook({ message: { from: { id: 123456789 }, chat: { id: 123456789, type: 'private' }, text: '/today' } });
   assert.equal(todayRes.status, 200);
   assert.equal(outbound.length, 2);
   assert.match(outbound[1].body.text, /420K/);
   assert.match(outbound[1].body.text, /\$5\.25/);
 
   // 6. /mute codex 2h persists notifications:mutes and suppresses a codex reset during the mute window.
-  const muteRes = await postWebhook({ message: { chat: { id: 123456789 }, text: '/mute codex 2h' } });
+  const muteRes = await postWebhook({ message: { from: { id: 123456789 }, chat: { id: 123456789, type: 'private' }, text: '/mute codex 2h' } });
   assert.equal(muteRes.status, 200);
   assert.equal(outbound.length, 3);
   assert.equal(state.map.get('notifications:mutes')?.codex, currentMs + 2 * 3_600_000);
@@ -1887,7 +1892,7 @@ test('Worker POST /api/telegram/setup-webhook and POST /api/telegram/webhook enf
   assert.equal(outbound.length, 3);
 
   // 7. /unmute codex clears mute and allows subsequent codex reset alerts to fire.
-  const unmuteRes = await postWebhook({ message: { chat: { id: 123456789 }, text: '/unmute codex' } });
+  const unmuteRes = await postWebhook({ message: { from: { id: 123456789 }, chat: { id: 123456789, type: 'private' }, text: '/unmute codex' } });
   assert.equal(unmuteRes.status, 200);
   assert.equal(outbound.length, 4);
   assert.deepEqual(state.map.get('notifications:mutes'), {});

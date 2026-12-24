@@ -26,15 +26,22 @@ function copilotToken(env = process.env, options = {}) {
 }
 
 function normalizedEnterpriseHost(raw) {
-  let host = String(raw || '').trim();
-  if (!host) return COPILOT_DEFAULT_HOST;
-  const withScheme = host.includes('://') ? host : `https://${host}`;
+  const input = String(raw || '').trim();
+  if (!input || /[\u0000-\u001f\u007f\s@]/.test(input)) return COPILOT_DEFAULT_HOST;
+  const withScheme = input.includes('://') ? input : `https://${input}`;
   try {
     const url = new URL(withScheme);
-    if (url.hostname) return url.port ? `${url.hostname}:${url.port}` : url.hostname;
-  } catch (_) {}
-  host = host.replace(/^https?:\/\//i, '').split('/')[0] || host;
-  return host.replace(/^\.+|\.+$/g, '').toLowerCase() || COPILOT_DEFAULT_HOST;
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) {
+      return COPILOT_DEFAULT_HOST;
+    }
+    const hostname = String(url.hostname || '').replace(/^\.+|\.+$/g, '').toLowerCase();
+    if (!hostname || hostname.includes('..') || !/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(hostname)) {
+      return COPILOT_DEFAULT_HOST;
+    }
+    return url.port ? `${hostname}:${url.port}` : hostname;
+  } catch (_) {
+    return COPILOT_DEFAULT_HOST;
+  }
 }
 
 function copilotApiHost(enterpriseHost) {

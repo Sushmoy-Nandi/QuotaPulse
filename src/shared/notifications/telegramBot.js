@@ -207,26 +207,62 @@ function cleanText(value) {
   return String(value === null || value === undefined ? '' : value).trim();
 }
 
+const NUMERIC_CHAT_ID_RE = /^-?[1-9]\d{3,19}$/;
+const POSITIVE_USER_ID_RE = /^[1-9]\d{3,19}$/;
+
+function extractAuthorizedNumericChatIds(allowedChatIds) {
+  const out = new Set();
+  if (!Array.isArray(allowedChatIds)) return out;
+  for (const allowed of allowedChatIds) {
+    if (typeof allowed !== 'string') continue;
+    const trimmed = allowed.trim();
+    if (NUMERIC_CHAT_ID_RE.test(trimmed)) out.add(trimmed);
+  }
+  return out;
+}
+
+function extractAuthorizedOperatorUserIds(allowedChatIds) {
+  const out = new Set();
+  if (!Array.isArray(allowedChatIds)) return out;
+  for (const allowed of allowedChatIds) {
+    if (typeof allowed !== 'string') continue;
+    const trimmed = allowed.trim();
+    // Telegram user IDs are always positive integers; groups/channels are negative
+    // and @username handles are mutable, so only positive numeric IDs authorize
+    // interactive control-plane actors.
+    if (POSITIVE_USER_ID_RE.test(trimmed)) out.add(trimmed);
+  }
+  return out;
+}
+
 function isAuthorizedChat(chat, allowedChatIds) {
   if (!isPlainObject(chat) || !Array.isArray(allowedChatIds) || allowedChatIds.length === 0) {
     return false;
   }
   const rawId = chat.id !== undefined && chat.id !== null ? String(chat.id).trim() : '';
-  const usernameHandle = typeof chat.username === 'string' && chat.username.trim()
-    ? `@${chat.username.trim().replace(/^@+/, '')}`
-    : '';
+  if (!rawId || !NUMERIC_CHAT_ID_RE.test(rawId)) return false;
+  return extractAuthorizedNumericChatIds(allowedChatIds).has(rawId);
+}
 
-  for (const allowed of allowedChatIds) {
-    if (typeof allowed !== 'string' || !allowed) continue;
-    if (allowed.startsWith('@')) {
-      const target = allowed.toLowerCase();
-      if (rawId && rawId.toLowerCase() === target) return true;
-      if (usernameHandle && usernameHandle.toLowerCase() === target) return true;
-    } else if (rawId && rawId === allowed) {
-      return true;
-    }
+function isAuthorizedActor(actor, chat, allowedChatIds) {
+  if (!isPlainObject(actor) || !isPlainObject(chat)) return false;
+  if (actor.is_bot === true) return false;
+  const actorId = actor.id !== undefined && actor.id !== null ? String(actor.id).trim() : '';
+  if (!actorId || !POSITIVE_USER_ID_RE.test(actorId)) return false;
+  const chatId = chat.id !== undefined && chat.id !== null ? String(chat.id).trim() : '';
+  if (!chatId || !NUMERIC_CHAT_ID_RE.test(chatId)) return false;
+
+  const allowedChats = extractAuthorizedNumericChatIds(allowedChatIds);
+  const allowedOperators = extractAuthorizedOperatorUserIds(allowedChatIds);
+  if (!allowedChats.has(chatId) || !allowedOperators.has(actorId)) {
+    return false;
   }
-  return false;
+  const chatType = typeof chat.type === 'string' ? chat.type.trim().toLowerCase() : '';
+  // In private 1:1 chats (or positive numeric chat IDs), the chat ID must equal the acting user ID.
+  if (chatType === 'private' || POSITIVE_USER_ID_RE.test(chatId)) {
+    return chatId === actorId;
+  }
+  return true;
 }
 
 function sanitizeMuteMap(rawMap, nowMs) {
@@ -500,22 +536,25 @@ function handleTelegramWebhookUpdate(update, {
 } = {}) {
   const callbackQuery = isPlainObject(update?.callback_query) ? update.callback_query : null;
   const callbackQueryId = cleanText(callbackQuery?.id);
+  // Only accept interactive `callback_query` and user `message` updates;
+  // ignore `channel_post` because channel posts lack an authenticated user sender.
   const message = callbackQuery && isPlainObject(callbackQuery.message)
     ? callbackQuery.message
-    : (isPlainObject(update?.message)
-      ? update.message
-      : (isPlainObject(update?.channel_post) ? update.channel_post : null));
+    : (isPlainObject(update?.message) ? update.message : null);
   const chat = isPlainObject(message?.chat) ? message.chat : null;
+  const actor = callbackQuery
+    ? (isPlainObject(callbackQuery.from) ? callbackQuery.from : null)
+    : (isPlainObject(message?.from) ? message.from : null);
   const text = callbackQuery
     ? commandTextFromCallbackData(callbackQuery.data)
     : (typeof message?.text === 'string' ? message.text.trim() : '');
 
-  if (!message || !chat || !text || !text.startsWith('/')) {
+  if (!message || !chat || !actor || !text || !text.startsWith('/')) {
     return { handled: false, authorized: false };
   }
 
   const normalizedConfig = normalizeNotificationConfig(config);
-  if (!isAuthorizedChat(chat, normalizedConfig.telegram.chatIds)) {
+  if (!isAuthorizedActor(actor, chat, normalizedConfig.telegram.chatIds)) {
     return { handled: false, authorized: false };
   }
 
@@ -877,6 +916,10 @@ module.exports = {
   answerTelegramCallbackQuery,
   buildAlertInlineKeyboard,
   buildReplyInlineKeyboard,
+  extractAuthorizedNumericChatIds,
+  extractAuthorizedOperatorUserIds,
   handleTelegramWebhookUpdate,
+  isAuthorizedActor,
+  isAuthorizedChat,
   registerTelegramBotWebhook
 };

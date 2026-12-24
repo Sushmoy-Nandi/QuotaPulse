@@ -1,8 +1,11 @@
 ﻿'use strict';
 
 const crypto = require('node:crypto');
+const dns = require('node:dns');
+const net = require('node:net');
 const zlib = require('node:zlib');
 const { acceptsEncoding } = require('./hubProtocol');
+const { isBlockedWebhookHost } = require('./notifications/config');
 
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
 const JSON_COMPRESSION_MIN_BYTES = 1024;
@@ -87,10 +90,102 @@ function isAuthorized(req, expectedSecret) {
   return timingSafeEqualText(requestSecret(req), expectedSecret);
 }
 
+function createSafeDnsLookup({ allowLoopback = true, dnsLookup = dns.lookup } = {}) {
+  return function safeDnsLookup(hostname, options, callback) {
+    const opts = typeof options === 'function' ? {} : (options && typeof options === 'object' ? options : {});
+    const cb = typeof options === 'function' ? options : callback;
+    const host = String(hostname || '').trim();
+    if (!host || isBlockedWebhookHost(host, { allowLoopback })) {
+      const err = new Error('Host resolves to a blocked network address');
+      err.code = 'ESSRF_BLOCKED_HOST';
+      cb(err);
+      return;
+    }
+    const wantAll = Boolean(opts.all);
+    dnsLookup(host, { ...opts, all: true, verbatim: true }, (error, addresses) => {
+      if (error) {
+        cb(error);
+        return;
+      }
+      const list = Array.isArray(addresses) ? addresses : [];
+      if (list.length === 0) {
+        cb(new Error(`Could not resolve host: ${host}`));
+        return;
+      }
+      for (const entry of list) {
+        const addr = String(entry?.address || '').trim();
+        if (!addr || isBlockedWebhookHost(addr, { allowLoopback })) {
+          const err = new Error('Host resolves to a blocked network address');
+          err.code = 'ESSRF_BLOCKED_HOST';
+          cb(err);
+          return;
+        }
+      }
+      if (wantAll) {
+        cb(null, list);
+      } else {
+        cb(null, list[0].address, list[0].family);
+      }
+    });
+  };
+}
+
+const safeDnsLookup = createSafeDnsLookup({ allowLoopback: true });
+
+async function assertSafeResolvedHostname(hostname, { allowLoopback = true, dnsLookup = dns.promises.lookup } = {}) {
+  let host = String(hostname || '').trim();
+  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
+  if (!host || isBlockedWebhookHost(host, { allowLoopback })) {
+    const err = new Error('Target host is not allowed');
+    err.code = 'ESSRF_BLOCKED_HOST';
+    throw err;
+  }
+  if (net.isIP(host)) return;
+  const records = await dnsLookup(host, { all: true, verbatim: true });
+  const list = Array.isArray(records) ? records : [];
+  if (list.length === 0) {
+    const err = new Error('Target host did not resolve to any address');
+    err.code = 'ESSRF_BLOCKED_HOST';
+    throw err;
+  }
+  for (const entry of list) {
+    const addr = String(entry?.address || '').trim();
+    if (!addr || isBlockedWebhookHost(addr, { allowLoopback })) {
+      const err = new Error('Target host resolves to a blocked network address');
+      err.code = 'ESSRF_BLOCKED_HOST';
+      throw err;
+    }
+  }
+}
+
+function createSsrfGuardedFetch(baseFetch, { allowLoopback = true, dnsLookup } = {}) {
+  const fetchFn = typeof baseFetch === 'function' ? baseFetch : globalThis.fetch;
+  return async function ssrfGuardedFetch(url, init) {
+    let parsed;
+    try {
+      parsed = new URL(String(url || ''));
+    } catch (error) {
+      throw new Error('Invalid outbound URL', { cause: error });
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error('Outbound URL must use http: or https:');
+    }
+    await assertSafeResolvedHostname(parsed.hostname, {
+      allowLoopback,
+      ...(dnsLookup ? { dnsLookup } : {})
+    });
+    return fetchFn(url, init);
+  };
+}
+
 module.exports = {
   MAX_JSON_BODY_BYTES,
+  assertSafeResolvedHostname,
+  createSafeDnsLookup,
+  createSsrfGuardedFetch,
   isAuthorized,
   readJsonBody,
+  safeDnsLookup,
   sendJson,
   sendText,
   timingSafeEqualText

@@ -162,15 +162,20 @@ function htmlMarkupEnd(value, index) {
   return -1;
 }
 
-function containsNestedHtmlMarkup(value, index, end) {
-  for (let cursor = index + 1; cursor < end; cursor += 1) {
-    if (value[cursor] === '<' && startsHtmlMarkup(value, cursor)) return true;
+const MAX_NESTED_HTML_DEPTH = 32;
+
+function containsNestedHtmlMarkup(value, index, end, state, depth) {
+  if (depth >= MAX_NESTED_HTML_DEPTH) return false;
+  // Scan right-to-left with shared memoization so nested unknown `<x` sequences
+  // resolve in O(1) amortized time and O(1) recursion depth instead of O(2^k).
+  for (let cursor = end - 1; cursor > index; cursor -= 1) {
+    if (value[cursor] === '<' && startsHtmlMarkup(value, cursor, state, depth + 1)) return true;
   }
   return false;
 }
 
-function hasMatchingHtmlClosingTag(value, index, tagName) {
-  const lower = value.toLowerCase();
+function hasMatchingHtmlClosingTag(value, index, tagName, state) {
+  const lower = state?.lower ?? value.toLowerCase();
   const prefix = `</${tagName}`;
   let cursor = index;
   while (cursor < value.length) {
@@ -204,33 +209,46 @@ function hasMatchingHtmlClosingTag(value, index, tagName) {
   return false;
 }
 
-function startsHtmlMarkup(value, index) {
+function startsHtmlMarkup(value, index, state = null, depth = 0) {
   if (value[index] !== '<') return false;
+  const cached = state?.startsCache?.[index];
+  if (cached === 1) return true;
+  if (cached === -1) return false;
+
+  const remember = (result) => {
+    if (state?.startsCache) state.startsCache[index] = result ? 1 : -1;
+    return result;
+  };
+
   if (value.startsWith('<!--', index)) {
     const commentEnd = value.indexOf('-->', index + 4);
-    return commentEnd >= 0 && commentEnd - index < MAX_RELEASE_NOTE_HTML_MARKUP_CHARS;
+    return remember(commentEnd >= 0 && commentEnd - index < MAX_RELEASE_NOTE_HTML_MARKUP_CHARS);
   }
 
   const end = htmlMarkupEnd(value, index);
-  if (end < 0) return false;
-  if (value[index + 1] === '!' || value[index + 1] === '?') return true;
+  if (end < 0) return remember(false);
+  if (value[index + 1] === '!' || value[index + 1] === '?') return remember(true);
 
   const closing = value[index + 1] === '/';
   const nameStart = index + (closing ? 2 : 1);
-  if (!isAsciiLetterAt(value, nameStart)) return false;
+  if (!isAsciiLetterAt(value, nameStart)) return remember(false);
   let nameEnd = nameStart + 1;
   while (isAsciiAlphaNumericAt(value, nameEnd) || value[nameEnd] === '-') nameEnd += 1;
   const tagName = value.slice(nameStart, nameEnd).toLowerCase();
   if (!RELEASE_NOTE_HTML_TAGS.has(tagName) && !RELEASE_NOTE_VOID_HTML_TAGS.has(tagName)) {
-    return containsNestedHtmlMarkup(value, index, end);
+    return remember(containsNestedHtmlMarkup(value, index, end, state, depth));
   }
-  if (closing) return true;
-  if (RELEASE_NOTE_VOID_HTML_TAGS.has(tagName)) return true;
-  return hasMatchingHtmlClosingTag(value, end + 1, tagName);
+  if (closing) return remember(true);
+  if (RELEASE_NOTE_VOID_HTML_TAGS.has(tagName)) return remember(true);
+  return remember(hasMatchingHtmlClosingTag(value, end + 1, tagName, state));
 }
 
 function textOutsideHtmlMarkup(value) {
   const input = String(value || '');
+  const state = {
+    lower: input.toLowerCase(),
+    startsCache: new Int8Array(input.length)
+  };
   let output = '';
   let mode = 'text';
   let tagQuote = '';
@@ -252,7 +270,7 @@ function textOutsideHtmlMarkup(value) {
       }
       continue;
     }
-    if (startsHtmlMarkup(input, index)) {
+    if (startsHtmlMarkup(input, index, state, 0)) {
       if (input[index + 1] === '!' && input[index + 2] === '-' && input[index + 3] === '-') {
         mode = 'comment';
         index += 3;
@@ -533,12 +551,18 @@ function shouldSkipAppUpdateCheck({
 function downloadedAppUpdateMatchesLatest({
   phase,
   downloadedVersion,
-  latest
+  latest,
+  currentVersion = null
 } = {}) {
   if (phase !== 'downloaded') return false;
   const version = semver.valid(downloadedVersion);
   const latestVersion = semver.valid(latest?.version);
-  return Boolean(version && latestVersion && version === latestVersion);
+  if (!version || !latestVersion || version !== latestVersion) return false;
+  if (currentVersion !== null && currentVersion !== undefined) {
+    const current = semver.valid(currentVersion);
+    if (!current || !semver.gt(version, current)) return false;
+  }
+  return true;
 }
 
 function shouldDownloadAutomaticAppUpdate({
@@ -598,6 +622,8 @@ async function checkLatestRelease(currentVersion) {
     const payload = await withTimeout(REQUEST_TIMEOUT_MS, async (signal) => {
       const response = await fetch(RELEASES_LATEST_URL, {
         signal,
+        credentials: 'omit',
+        cache: 'no-store',
         headers: {
           // GitHub's public web route returns release JSON through content negotiation.
           // electron-updater uses the same route so public checks avoid api.github.com quotas.

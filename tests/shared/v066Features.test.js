@@ -63,8 +63,9 @@ test('Telegram webhook handles authorized callback_query buttons and rejects una
   const muteRes = handleTelegramWebhookUpdate({
     callback_query: {
       id: 'cbq-123',
+      from: { id: 2083285237 },
       data: 'mute:claude:2h',
-      message: { chat: { id: 2083285237 } }
+      message: { chat: { id: 2083285237, type: 'private' } }
     }
   }, { limits, config, muteUntilByProvider: {}, nowMs });
 
@@ -78,13 +79,30 @@ test('Telegram webhook handles authorized callback_query buttons and rejects una
   const unauthRes = handleTelegramWebhookUpdate({
     callback_query: {
       id: 'cbq-evil',
+      from: { id: 999999999 },
       data: 'cmd:status',
-      message: { chat: { id: 999999999 } }
+      message: { chat: { id: 999999999, type: 'private' } }
     }
   }, { limits, config, muteUntilByProvider: {}, nowMs });
 
   assert.equal(unauthRes.handled, false);
   assert.equal(unauthRes.authorized, false);
+
+  const unauthActorInGroup = handleTelegramWebhookUpdate({
+    callback_query: {
+      id: 'cbq-group-stranger',
+      from: { id: 999999999 },
+      data: 'mute:claude:2h',
+      message: { chat: { id: -100123456, type: 'supergroup' } }
+    }
+  }, {
+    limits,
+    config: { ...config, telegram: { chatIds: ['2083285237', '-100123456'], commandsEnabled: true } },
+    muteUntilByProvider: {},
+    nowMs
+  });
+  assert.equal(unauthActorInGroup.handled, false);
+  assert.equal(unauthActorInGroup.authorized, false);
 });
 
 test('Telegram sender forwards reply_markup and webhook setup subscribes to callback_query', async () => {

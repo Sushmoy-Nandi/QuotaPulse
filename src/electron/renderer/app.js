@@ -11673,7 +11673,11 @@ els.exportNowButton?.addEventListener('click', async () => {
 });
 
 function escapeCsvCell(value) {
-  const str = String(value === null || value === undefined ? '' : value);
+  const isNumeric = typeof value === 'number';
+  let str = String(value === null || value === undefined ? '' : value);
+  if (!isNumeric && /^[=+\-@\t\r]/.test(str) && !/^-\d+(?:\.\d+)?$/.test(str)) {
+    str = `'${str}`;
+  }
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }

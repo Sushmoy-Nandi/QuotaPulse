@@ -80,7 +80,7 @@ test('Worker accepts Bearer and x-token-monitor-secret on stats and ingest', asy
   assert.equal((await ingest({ authorization: 'Bearer nope' })).status, 401);
 });
 
-test('Worker keeps query secret as a compatibility path and prefers a header', async () => {
+test('Worker restricts query secret to read-only widget endpoints and prefers headers', async () => {
   const hub = await hubDO();
 
   assert.equal((await hub.fetch(request('https://hub.example/api/stats?secret=shh'))).status, 200);
@@ -89,10 +89,15 @@ test('Worker keeps query secret as a compatibility path and prefers a header', a
   assert.equal((await hub.fetch(request('https://hub.example/api/stats?secret=nope'))).status, 401);
   assert.equal((await hub.fetch(request('https://hub.example/api/stats?secret='))).status, 401);
 
+  // Query secret is strictly refused on mutating, notification, subscription, and SSE routes.
   const ingest = await hub.fetch(request('https://hub.example/api/ingest?secret=shh', {
     'content-type': 'application/json'
   }, { method: 'POST', body: JSON.stringify({ deviceId: 'dev-q', today: { totalTokens: 2 } }) }));
-  assert.equal(ingest.status, 200);
+  assert.equal(ingest.status, 401);
+  assert.equal((await hub.fetch(request('https://hub.example/api/notifications?secret=shh'))).status, 401);
+  assert.equal((await hub.fetch(request('https://hub.example/api/subscriptions?secret=shh'))).status, 401);
+  assert.equal((await hub.fetch(request('https://hub.example/api/stats/stream?secret=shh'))).status, 401);
+  assert.equal((await hub.fetch(request('https://hub.example/api/devices/dev-q?secret=shh', {}, { method: 'DELETE' }))).status, 401);
 
   assert.equal((await hub.fetch(request('https://hub.example/api/stats?secret=shh', {
     authorization: 'Bearer nope'
@@ -104,6 +109,36 @@ test('Worker keeps query secret as a compatibility path and prefers a header', a
     'content-type': 'application/json',
     authorization: 'Bearer nope'
   }, { method: 'POST', body: JSON.stringify({ deviceId: 'dev-x' }) }))).status, 401);
+});
+
+test('Worker TOKEN_MONITOR_READ_SECRET isolates ?secret= from master write secret', async () => {
+  const hub = await hubDO({
+    TOKEN_MONITOR_SECRET: 'master-secret',
+    TOKEN_MONITOR_READ_SECRET: 'widget-read-only'
+  });
+
+  // Read secret works on read-only widget endpoints via ?secret=
+  assert.equal((await hub.fetch(request('https://hub.example/api/stats?secret=widget-read-only'))).status, 200);
+  assert.equal((await hub.fetch(request('https://hub.example/api/devices?secret=widget-read-only'))).status, 200);
+  assert.equal((await hub.fetch(request('https://hub.example/api/history?secret=widget-read-only'))).status, 200);
+
+  // Master secret is rejected in ?secret= once a dedicated read secret is configured
+  assert.equal((await hub.fetch(request('https://hub.example/api/stats?secret=master-secret'))).status, 401);
+
+  // Read secret cannot authenticate mutating routes or headers
+  assert.equal((await hub.fetch(request('https://hub.example/api/ingest?secret=widget-read-only', {
+    'content-type': 'application/json'
+  }, { method: 'POST', body: JSON.stringify({ deviceId: 'dev-r' }) }))).status, 401);
+  assert.equal((await hub.fetch(request('https://hub.example/api/ingest', {
+    'content-type': 'application/json',
+    authorization: 'Bearer widget-read-only'
+  }, { method: 'POST', body: JSON.stringify({ deviceId: 'dev-r' }) }))).status, 401);
+
+  // Master secret still works via header
+  assert.equal((await hub.fetch(request('https://hub.example/api/ingest', {
+    'content-type': 'application/json',
+    authorization: 'Bearer master-secret'
+  }, { method: 'POST', body: JSON.stringify({ deviceId: 'dev-m', today: { totalTokens: 5 } }) }))).status, 200);
 });
 
 test('Worker rejects a wrong, empty, or length-mismatched header secret', async () => {

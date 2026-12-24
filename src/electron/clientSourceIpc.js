@@ -1,5 +1,22 @@
 'use strict';
 
+const NETWORK_OR_UNC_PATH_RE = /^(?:\\\\|\/\/)/;
+const EXECUTABLE_OR_BUNDLE_DIR_RE = /\.(?:app|workflow|action|pkg|mpkg|prefpane|kext|plugin|bundle|command|tool|scpt|applescript|terminal|exe|bat|cmd|ps1|lnk|url)$/i;
+const WINDOWS_CLSID_FOLDER_RE = /\.\{[0-9a-f-]{32,}\}|::\{[0-9a-f-]{32,}\}/i;
+
+function isUnsafeRevealPath(targetPath) {
+  if (typeof targetPath !== 'string') return true;
+  const trimmed = targetPath.trim();
+  if (!trimmed || trimmed.includes('\0') || /[\r\n]/.test(trimmed)) return true;
+  return NETWORK_OR_UNC_PATH_RE.test(trimmed);
+}
+
+function shouldRevealDirInParentFolder(dirPath) {
+  const cleaned = String(dirPath || '').trim().replace(/[\\/]+$/, '');
+  if (!cleaned) return false;
+  return EXECUTABLE_OR_BUNDLE_DIR_RE.test(cleaned) || WINDOWS_CLSID_FOLDER_RE.test(cleaned);
+}
+
 function normalizeClientId(value) {
   return String(value || '').trim().toLowerCase();
 }
@@ -76,7 +93,16 @@ function createClientSourceIpcHandlers(options = {}) {
       // the file in whatever app claims .db/.jsonl. Select it in its folder
       // instead — the user asked where the data lives, not to open it.
       if (target.sourcePath) {
+        if (isUnsafeRevealPath(target.sourcePath)) return false;
         revealFile(target.sourcePath);
+        return true;
+      }
+      if (isUnsafeRevealPath(target.dir)) return false;
+      // macOS bundle directories (.app/.workflow/.pkg/...) and Windows CLSID shell
+      // folders can launch code when passed to shell.openPath; select them in
+      // their parent folder instead of executing them.
+      if (shouldRevealDirInParentFolder(target.dir)) {
+        revealFile(target.dir);
         return true;
       }
       return await revealDirectory(target.dir) === '';

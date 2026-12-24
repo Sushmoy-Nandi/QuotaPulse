@@ -273,11 +273,15 @@ The secret is accepted three ways (any one works). Prefer a header; keep
    server / desktop client.
 2. `x-token-monitor-secret: <secret>` — fallback for clients that cannot set
    `Authorization`.
-3. `?secret=<secret>` query string — limited compatibility / migration path
-   for iOS widget runtimes (Widgy, Scriptable) whose WKWebView struggles with
-   CORS preflight for the `Authorization` header. A secret in the URL can
-   appear in proxy, platform, and history logs. New clients should send a
-   header.
+3. `?secret=<secret>` query string — strictly limited to read-only `GET`/`HEAD`
+   endpoints (`/api/stats`, `/api/devices`, `/api/history`) for iOS widget
+   runtimes (Widgy, Scriptable) whose WKWebView struggles with CORS preflight.
+   Mutating routes (`POST`/`PUT`/`DELETE`) and notification/SSE endpoints reject
+   `?secret=` with `401`. Set an optional dedicated `TOKEN_MONITOR_READ_SECRET`
+   binding so URL query tokens cannot authenticate as the master write secret.
+   For extra isolation on notification config mutations, you may also set an
+   optional `TOKEN_MONITOR_ADMIN_SECRET` binding (passed via
+   `x-token-monitor-admin-secret`).
 
 The secret is required. When `TOKEN_MONITOR_SECRET` is unset, every data route
 returns `503 secret_required` — only `/api/health` and the opt-in

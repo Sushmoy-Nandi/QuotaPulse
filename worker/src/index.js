@@ -60,17 +60,32 @@ function textResponse(status, body, contentType = 'text/plain; charset=utf-8') {
   return new Response(body, { status, headers: { 'content-type': contentType, ...CORS_HEADERS } });
 }
 
-function requestSecret(request) {
+function requestHeaderSecret(request) {
   const auth = request.headers.get('authorization') || '';
-  if (auth.toLowerCase().startsWith('bearer ')) return auth.slice(7).trim();
-  const headerSecret = String(request.headers.get('x-token-monitor-secret') || '').trim();
-  if (headerSecret) return headerSecret;
-  // Compatibility path for iOS widget runtimes that cannot set Authorization.
-  // Prefer a header; do not add this fallback to new first-party clients.
+  if (auth.toLowerCase().startsWith('bearer ')) return { present: true, value: auth.slice(7).trim() };
+  const rawHeader = request.headers.get('x-token-monitor-secret');
+  if (rawHeader !== null) return { present: true, value: String(rawHeader).trim() };
+  return { present: false, value: '' };
+}
+
+function requestAdminSecret(request) {
+  const adminHeader = request.headers.get('x-token-monitor-admin-secret');
+  if (adminHeader !== null) return String(adminHeader).trim();
+  return requestHeaderSecret(request).value;
+}
+
+function requestQuerySecret(request) {
+  // Compatibility path for read-only iOS widget runtimes that cannot set Authorization.
+  // Restricted strictly to read-only GET/HEAD stats/devices/history routes.
   try {
     const url = new URL(request.url);
     return String(url.searchParams.get('secret') || '').trim();
   } catch (_) { return ''; }
+}
+
+function isReadOnlyWidgetRoute(request, pathname) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return false;
+  return pathname === '/api/stats' || pathname === '/api/devices' || pathname === '/api/history';
 }
 
 // Compare SHA-256 digests rather than the raw strings, so the compare always
@@ -88,9 +103,25 @@ async function timingSafeEqualText(actual, expected) {
   return mismatch === 0;
 }
 
-async function isAuthorized(request, expectedSecret) {
+async function isAuthorized(request, expectedSecret, options = {}) {
   if (!expectedSecret) return true;
-  return timingSafeEqualText(requestSecret(request), expectedSecret);
+  const allowReadOnlyQuery = options.allowReadOnlyQuery === true;
+  const readSecret = typeof options.readSecret === 'string' ? options.readSecret.trim() : '';
+  const header = requestHeaderSecret(request);
+  if (header.present) {
+    if (!header.value) return false;
+    if (await timingSafeEqualText(header.value, expectedSecret)) return true;
+    if (allowReadOnlyQuery && readSecret) {
+      return timingSafeEqualText(header.value, readSecret);
+    }
+    return false;
+  }
+  if (!allowReadOnlyQuery) return false;
+  const querySecret = requestQuerySecret(request);
+  if (!querySecret) return false;
+  // When a dedicated read-only widget token is configured, ?secret= accepts only
+  // that read-only token so the full read/write master secret is never required in URLs.
+  return timingSafeEqualText(querySecret, readSecret || expectedSecret);
 }
 
 const SUBSCRIPTIONS_KEY = 'subscriptions';
@@ -168,6 +199,21 @@ export class HubDO {
     return String(this.env.TOKEN_MONITOR_SECRET || '').trim();
   }
 
+  get readSecret() {
+    return String(this.env.TOKEN_MONITOR_READ_SECRET || '').trim();
+  }
+
+  get adminSecret() {
+    return String(this.env.TOKEN_MONITOR_ADMIN_SECRET || '').trim();
+  }
+
+  async isAdminAuthorized(request) {
+    if (!this.adminSecret) return true;
+    const provided = requestAdminSecret(request);
+    if (!provided) return false;
+    return timingSafeEqualText(provided, this.adminSecret);
+  }
+
   get staleAfterMs() {
     return Number(this.env.STALE_AFTER_MS || DEFAULT_STALE_AFTER_MS);
   }
@@ -210,10 +256,16 @@ export class HubDO {
       return {
         version: 1,
         updatedAt: typeof stored.updatedAt === 'string' ? stored.updatedAt.trim() : '',
-        config: notifyConfig.normalizeNotificationConfig(stored.config)
+        config: notifyConfig.normalizeNotificationConfig(stored.config),
+        secretBindings: stored.secretBindings && typeof stored.secretBindings === 'object' && !Array.isArray(stored.secretBindings)
+          ? {
+              webhookOrigin: typeof stored.secretBindings.webhookOrigin === 'string' ? stored.secretBindings.webhookOrigin : '',
+              emailApiOrigin: typeof stored.secretBindings.emailApiOrigin === 'string' ? stored.secretBindings.emailApiOrigin : ''
+            }
+          : null
       };
     }
-    return notifyConfig.emptyNotificationDocument();
+    return { ...notifyConfig.emptyNotificationDocument(), secretBindings: null };
   }
 
   async getNotificationState() {
@@ -274,11 +326,42 @@ export class HubDO {
     };
   }
 
+  envSecretBindings() {
+    const rawWebhookUrl = typeof this.env?.TOKEN_MONITOR_WEBHOOK_URL === 'string'
+      ? this.env.TOKEN_MONITOR_WEBHOOK_URL.trim()
+      : '';
+    const rawEmailApiUrl = typeof this.env?.TOKEN_MONITOR_EMAIL_API_URL === 'string'
+      ? this.env.TOKEN_MONITOR_EMAIL_API_URL.trim()
+      : '';
+    return {
+      webhookOrigin: notifyConfig.notificationUrlOrigin(rawWebhookUrl),
+      emailApiOrigin: notifyConfig.notificationUrlOrigin(rawEmailApiUrl),
+      smtpHost: ''
+    };
+  }
+
+  effectiveSecretBindings(storedBindings) {
+    const envPinned = this.envSecretBindings();
+    return {
+      webhookOrigin: envPinned.webhookOrigin || String(storedBindings?.webhookOrigin || ''),
+      emailApiOrigin: envPinned.emailApiOrigin || String(storedBindings?.emailApiOrigin || ''),
+      smtpHost: ''
+    };
+  }
+
   async resolveNotificationRuntime() {
     const doc = await this.getNotificationDocument();
     const envNotifications = this.getEnvNotifications();
     const effectiveConfig = doc.updatedAt ? doc.config : envNotifications.config;
-    return { doc, effectiveConfig, secrets: envNotifications.secrets };
+    const bindings = this.effectiveSecretBindings(doc.secretBindings);
+    const bound = notifyConfig.bindOperatorNotificationSecrets(effectiveConfig, bindings, envNotifications.secrets);
+    return {
+      doc,
+      effectiveConfig,
+      secrets: bound.secrets,
+      rawEnvSecrets: envNotifications.secrets,
+      secretBindings: bindings
+    };
   }
 
   async workerOutboundFetch(url, init) {
@@ -1055,7 +1138,11 @@ export class HubDO {
     if (!this.secret) {
       return jsonResponse(503, { error: 'secret_required', message: 'TOKEN_MONITOR_SECRET must be set on the worker; unauthenticated access is refused.' });
     }
-    if (!(await isAuthorized(request, this.secret))) return jsonResponse(401, { error: 'unauthorized' });
+    const readOnlyWidgetRoute = isReadOnlyWidgetRoute(request, url.pathname);
+    if (!(await isAuthorized(request, this.secret, {
+      allowReadOnlyQuery: readOnlyWidgetRoute,
+      readSecret: this.readSecret
+    }))) return jsonResponse(401, { error: 'unauthorized' });
 
     if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/api/stats') {
       return jsonResponse(200, await this.statsWithSubscriptionVersion(), {}, request);
@@ -1099,6 +1186,9 @@ export class HubDO {
       let payload;
       try { payload = await request.json(); }
       catch (error) { return jsonResponse(400, { error: 'bad_request', message: error.message }); }
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        return jsonResponse(400, { error: 'bad_request', message: 'payload must be a JSON object' });
+      }
       if (!payload.deviceId && !payload.id) return jsonResponse(400, { error: 'deviceId_required' });
       const deviceId = String(payload.deviceId || payload.id);
       const prevDevices = await this.listDevices();
@@ -1181,14 +1271,18 @@ export class HubDO {
     }
 
     if (request.method === 'PUT' && url.pathname === '/api/notifications') {
+      if (!(await this.isAdminAuthorized(request))) {
+        return jsonResponse(403, { error: 'forbidden', message: 'Admin secret is required to update notification configuration.' });
+      }
       let payload;
       try { payload = await request.json(); }
       catch (error) { return jsonResponse(400, { error: 'bad_request', message: error.message }); }
       if (!payload?.config || typeof payload.config !== 'object' || Array.isArray(payload.config)) {
         return jsonResponse(400, { error: 'bad_request', message: 'config must be an object' });
       }
+      const adminVerified = Boolean(this.adminSecret);
       const result = await this.enqueueNotificationConfigOp(async () => {
-        const { doc, effectiveConfig, secrets } = await this.resolveNotificationRuntime();
+        const { doc, effectiveConfig, secrets, rawEnvSecrets } = await this.resolveNotificationRuntime();
         if (notifyConfig.isStaleNotificationWrite(doc, payload?.baseUpdatedAt)) {
           return {
             status: 409,
@@ -1200,7 +1294,7 @@ export class HubDO {
             }
           };
         }
-        const validation = notifyConfig.validateNotificationConfigInput(payload.config);
+        const validation = notifyConfig.validateNotificationConfigInput(payload.config, { allowLoopback: false });
         if (!validation.ok) {
           return {
             status: 400,
@@ -1211,13 +1305,30 @@ export class HubDO {
             }
           };
         }
-        const next = notifyConfig.notificationDocument(validation.config, {
-          previousUpdatedAt: doc.updatedAt
-        });
+        const envPinned = this.envSecretBindings();
+        const prevStored = doc.secretBindings || {};
+        const nextOrigins = notifyConfig.notificationSecretBindingsFromConfig(validation.config);
+        const nextStoredBindings = {
+          webhookOrigin: envPinned.webhookOrigin
+            || (adminVerified ? nextOrigins.webhookOrigin : (prevStored.webhookOrigin || (rawEnvSecrets.notifyWebhookBearerToken ? nextOrigins.webhookOrigin : ''))),
+          emailApiOrigin: envPinned.emailApiOrigin
+            || (adminVerified ? nextOrigins.emailApiOrigin : (prevStored.emailApiOrigin || (rawEnvSecrets.notifyEmailApiKey ? nextOrigins.emailApiOrigin : '')))
+        };
+        const next = {
+          ...notifyConfig.notificationDocument(validation.config, {
+            previousUpdatedAt: doc.updatedAt
+          }),
+          secretBindings: nextStoredBindings
+        };
         await this.state.storage.put(NOTIFICATIONS_CONFIG_KEY, next);
-        this.getNotificationDispatcher(next.config, secrets);
+        const boundAfterSave = notifyConfig.bindOperatorNotificationSecrets(
+          next.config,
+          this.effectiveSecretBindings(nextStoredBindings),
+          rawEnvSecrets
+        );
+        this.getNotificationDispatcher(next.config, boundAfterSave.secrets);
         const nextScheduledAlertMs = await this.syncNotificationAlarm({ effectiveConfig: next.config });
-        const redactedConfig = notifyConfig.redactNotificationConfig(next.config, secrets);
+        const redactedConfig = notifyConfig.redactNotificationConfig(next.config, boundAfterSave.secrets);
         this.broadcastNotifications(next.updatedAt, redactedConfig);
         return {
           status: 200,
@@ -1321,6 +1432,9 @@ export class HubDO {
     }
 
     if (request.method === 'POST' && url.pathname === '/api/telegram/setup-webhook') {
+      if (!(await this.isAdminAuthorized(request))) {
+        return jsonResponse(403, { error: 'forbidden', message: 'Admin secret is required to register Telegram webhook.' });
+      }
       const botToken = this.notificationSecrets.notifyTelegramBotToken;
       if (!this.secret || !botToken) {
         return jsonResponse(400, {
@@ -1349,6 +1463,9 @@ export class HubDO {
     }
 
     if (request.method === 'POST' && url.pathname === '/api/notifications/test') {
+      if (!(await this.isAdminAuthorized(request))) {
+        return jsonResponse(403, { error: 'forbidden', message: 'Admin secret is required to trigger notification tests.' });
+      }
       let payload;
       try { payload = await request.json(); }
       catch (error) { return jsonResponse(400, { error: 'bad_request', message: error.message }); }
@@ -1378,7 +1495,12 @@ export class HubDO {
     }
 
     if (request.method === 'DELETE' && url.pathname.startsWith('/api/devices/')) {
-      const deviceId = decodeURIComponent(url.pathname.slice('/api/devices/'.length));
+      let deviceId;
+      try {
+        deviceId = decodeURIComponent(url.pathname.slice('/api/devices/'.length));
+      } catch (_) {
+        return jsonResponse(400, { error: 'bad_request', message: 'Invalid device ID encoding' });
+      }
       await this.state.storage.delete(`dev:${deviceId}`);
       await this.syncNotificationAlarm();
       this.broadcast('delete').catch(() => {});

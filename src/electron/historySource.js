@@ -114,7 +114,9 @@ async function resolveCompleteHistory(options = {}) {
   try {
     const response = await fetchImpl(url, {
       headers: secret ? { authorization: `Bearer ${secret}` } : {},
-      signal: controller.signal
+      signal: controller.signal,
+      redirect: 'error',
+      credentials: 'omit'
     });
     if (!response.ok) throw new Error(`Hub ${response.status}: ${(await response.text()).slice(0, 200)}`);
     return parseCompleteHistory(await response.json());
@@ -158,7 +160,9 @@ async function resolveCompleteHistoryWithDevices(options = {}) {
       try {
         const response = await fetchImpl(url, {
           headers: secret ? { authorization: `Bearer ${secret}` } : {},
-          signal: controller.signal
+          signal: controller.signal,
+          redirect: 'error',
+          credentials: 'omit'
         });
         if (!response.ok) throw new Error(`Hub ${response.status}: ${(await response.text()).slice(0, 200)}`);
         const payload = await response.json();

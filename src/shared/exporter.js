@@ -33,9 +33,74 @@ function num(value) {
   return Number.isFinite(n) ? n : 0;
 }
 
+const FORMULA_TRIGGER_RE = /^[=+\-@\t\r]/;
+const PLAIN_NEGATIVE_NUMBER_RE = /^-\d+(?:\.\d+)?$/;
+
+function neutralizeCsvFormula(str, isNumeric = false) {
+  if (isNumeric || !str) return str;
+  if (FORMULA_TRIGGER_RE.test(str) && !PLAIN_NEGATIVE_NUMBER_RE.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+}
+
 function csvEscape(value) {
-  const s = value === null || value === undefined ? '' : String(value);
+  const isNumeric = typeof value === 'number';
+  const raw = value === null || value === undefined ? '' : String(value);
+  const s = neutralizeCsvFormula(raw, isNumeric);
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function sanitizeCsvTextForSpreadsheets(csvText) {
+  if (typeof csvText !== 'string' || !csvText) return '';
+  const hasBom = csvText.startsWith(BOM);
+  const body = hasBom ? csvText.slice(1) : csvText;
+  const rows = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+  for (let i = 0; i < body.length; i += 1) {
+    const ch = body[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (body[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+    if (ch === '"' && field.length === 0) {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\r') {
+      if (body[i + 1] === '\n') i += 1;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else if (ch === '\n') {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  const serialized = rows.map((cells) => cells.map((cell) => csvEscape(cell)).join(',')).join('\r\n');
+  const trailingNewline = body.endsWith('\r\n') || body.endsWith('\n') ? '\r\n' : '';
+  return (hasBom ? BOM : '') + serialized + trailingNewline;
 }
 
 // RFC 4180: CRLF line endings, header row, optional leading UTF-8 BOM (for Excel).
@@ -219,7 +284,7 @@ function exportFileSet({ periods, history, meta } = {}) {
 }
 
 module.exports = {
-  csvEscape, toCsv, buildSnapshotRows, buildDailyRows, buildDailyModelRows,
+  csvEscape, neutralizeCsvFormula, sanitizeCsvTextForSpreadsheets, toCsv, buildSnapshotRows, buildDailyRows, buildDailyModelRows,
   renderSnapshotCsv, renderTimeseriesCsv, renderDailyModelsCsv, renderExportJson, exportFileSet, exportSignature,
   EXPORT_FILENAMES
 };

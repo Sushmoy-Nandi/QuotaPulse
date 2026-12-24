@@ -659,35 +659,53 @@ test('Telegram Bot enforces strict chat allowlist, handles /status /today /next 
     enabled: true,
     language: 'en',
     timeZone: 'Asia/Dhaka',
-    telegram: { chatIds: ['123456789', '@Team_Alerts'], commandsEnabled: true }
+    telegram: { chatIds: ['123456789', '-100999', '@Team_Alerts'], commandsEnabled: true }
   };
 
   // Unauthorized chat ID is rejected
   const unauth = handleTelegramWebhookUpdate(
-    { message: { chat: { id: 999999999 }, text: '/status' } },
+    { message: { from: { id: 999999999 }, chat: { id: 999999999, type: 'private' }, text: '/status' } },
     { stats, limits, config: baseConfig, nowMs }
   );
   assert.deepEqual(unauth, { handled: false, authorized: false });
 
   // Non-command plain text is ignored
   const nonCmd = handleTelegramWebhookUpdate(
-    { message: { chat: { id: 123456789 }, text: 'hello bot' } },
+    { message: { from: { id: 123456789 }, chat: { id: 123456789, type: 'private' }, text: 'hello bot' } },
     { stats, limits, config: baseConfig, nowMs }
   );
   assert.deepEqual(nonCmd, { handled: false, authorized: false });
 
-  // Case-insensitive @channel authorization works
-  const chanHelp = handleTelegramWebhookUpdate(
-    { message: { chat: { id: -100999, username: 'team_alerts' }, text: '/help' } },
+  // Mutable @username handles, channel_post updates, bots, and non-allowlisted group senders are rejected
+  assert.deepEqual(handleTelegramWebhookUpdate(
+    { message: { from: { id: 123456789 }, chat: { id: -100777, type: 'supergroup', username: 'team_alerts' }, text: '/help' } },
+    { stats, limits, config: baseConfig, nowMs }
+  ), { handled: false, authorized: false });
+  assert.deepEqual(handleTelegramWebhookUpdate(
+    { channel_post: { chat: { id: -100999, type: 'channel' }, text: '/status' } },
+    { stats, limits, config: baseConfig, nowMs }
+  ), { handled: false, authorized: false });
+  assert.deepEqual(handleTelegramWebhookUpdate(
+    { message: { from: { id: 777777 }, chat: { id: -100999, type: 'supergroup' }, text: '/mute claude 2h' } },
+    { stats, limits, config: baseConfig, nowMs }
+  ), { handled: false, authorized: false });
+  assert.deepEqual(handleTelegramWebhookUpdate(
+    { message: { from: { id: 123456789, is_bot: true }, chat: { id: -100999, type: 'supergroup' }, text: '/status' } },
+    { stats, limits, config: baseConfig, nowMs }
+  ), { handled: false, authorized: false });
+
+  // Group commands succeed when BOTH numeric chat ID and sender from.id are allowlisted
+  const groupHelp = handleTelegramWebhookUpdate(
+    { message: { from: { id: 123456789 }, chat: { id: -100999, type: 'supergroup' }, text: '/help' } },
     { stats, limits, config: baseConfig, nowMs }
   );
-  assert.equal(chanHelp.handled, true);
-  assert.equal(chanHelp.authorized, true);
-  assert.match(chanHelp.replyHtml, /QuotaPulse Bot Commands/);
+  assert.equal(groupHelp.handled, true);
+  assert.equal(groupHelp.authorized, true);
+  assert.match(groupHelp.replyHtml, /QuotaPulse Bot Commands/);
 
   // /status in English highlights best account & handles @BotName suffix
   const statusEn = handleTelegramWebhookUpdate(
-    { message: { chat: { id: 123456789 }, text: '/status@QuotaPulseBot' } },
+    { message: { from: { id: 123456789 }, chat: { id: 123456789, type: 'private' }, text: '/status@QuotaPulseBot' } },
     { stats, limits, config: baseConfig, nowMs }
   );
   assert.equal(statusEn.handled, true);
@@ -699,7 +717,7 @@ test('Telegram Bot enforces strict chat allowlist, handles /status /today /next 
   // /today in Bangla
   const bnConfig = { ...baseConfig, language: 'bn' };
   const todayBn = handleTelegramWebhookUpdate(
-    { message: { chat: { id: 123456789 }, text: '/today' } },
+    { message: { from: { id: 123456789 }, chat: { id: 123456789, type: 'private' }, text: '/today' } },
     { stats, limits, config: bnConfig, nowMs }
   );
   assert.equal(todayBn.handled, true);
@@ -709,7 +727,7 @@ test('Telegram Bot enforces strict chat allowlist, handles /status /today /next 
 
   // /next lists soonest reset first (11:00 before 12:30) in Asia/Dhaka
   const nextBn = handleTelegramWebhookUpdate(
-    { message: { chat: { id: 123456789 }, text: '/next' } },
+    { message: { from: { id: 123456789 }, chat: { id: 123456789, type: 'private' }, text: '/next' } },
     { stats, limits, config: bnConfig, nowMs }
   );
   assert.equal(nextBn.handled, true);
@@ -721,7 +739,7 @@ test('Telegram Bot enforces strict chat allowlist, handles /status /today /next 
   // /mute & /unmute mutate returned nextMuteUntilByProvider cleanly without mutating input
   const initialMute = {};
   const muted = handleTelegramWebhookUpdate(
-    { message: { chat: { id: 123456789 }, text: '/mute claude 30m' } },
+    { message: { from: { id: 123456789 }, chat: { id: 123456789, type: 'private' }, text: '/mute claude 30m' } },
     { stats, limits, config: bnConfig, muteUntilByProvider: initialMute, nowMs }
   );
   assert.equal(Object.keys(initialMute).length, 0);
@@ -729,20 +747,20 @@ test('Telegram Bot enforces strict chat allowlist, handles /status /today /next 
   assert.match(muted.replyHtml, /মিউট করা হয়েছে/);
 
   const muted2 = handleTelegramWebhookUpdate(
-    { message: { chat: { id: 123456789 }, text: '/mute codex 2h' } },
+    { message: { from: { id: 123456789 }, chat: { id: 123456789, type: 'private' }, text: '/mute codex 2h' } },
     { stats, limits, config: baseConfig, muteUntilByProvider: muted.nextMuteUntilByProvider, nowMs }
   );
   assert.equal(muted2.nextMuteUntilByProvider.codex, nowMs + (2 * 3_600_000));
 
   const unmutedOne = handleTelegramWebhookUpdate(
-    { message: { chat: { id: 123456789 }, text: '/unmute claude' } },
+    { message: { from: { id: 123456789 }, chat: { id: 123456789, type: 'private' }, text: '/unmute claude' } },
     { stats, limits, config: baseConfig, muteUntilByProvider: muted2.nextMuteUntilByProvider, nowMs }
   );
   assert.equal(unmutedOne.nextMuteUntilByProvider.claude, undefined);
   assert.ok(unmutedOne.nextMuteUntilByProvider.codex > nowMs);
 
   const unmutedAll = handleTelegramWebhookUpdate(
-    { message: { chat: { id: 123456789 }, text: '/unmute all' } },
+    { message: { from: { id: 123456789 }, chat: { id: 123456789, type: 'private' }, text: '/unmute all' } },
     { stats, limits, config: baseConfig, muteUntilByProvider: unmutedOne.nextMuteUntilByProvider, nowMs }
   );
   assert.deepEqual(unmutedAll.nextMuteUntilByProvider, {});

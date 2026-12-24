@@ -44,7 +44,9 @@ const LEGACY_KEYS_BY_CLIENT = Object.entries(LEGACY_CLIENT_ID_ALIASES).reduce((k
 
 function isAbsolutePath(value, platform = process.platform) {
   if (platform === 'win32') {
-    return path.win32.isAbsolute(value) && (/^[A-Za-z]:[\\/]/.test(value) || /^\\\\[^\\]/.test(value));
+    // Reject Windows UNC/network paths (\\server\share, //server/share, \\?\...)
+    // to prevent involuntary outbound SMB/NTLM authentication or device access.
+    return path.win32.isAbsolute(value) && /^[A-Za-z]:[\\/]/.test(value);
   }
   return path.posix.isAbsolute(value);
 }
