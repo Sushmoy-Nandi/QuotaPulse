@@ -1,7 +1,7 @@
 {
   "name": "token-monitor",
   "productName": "QuotaPulse",
-  "version": "0.66.0",
+  "version": "0.66.1",
   "description": "QuotaPulse — Live AI token, cost & quota monitor with real-time Telegram, Email, Desktop & Webhook alerts.",
   "main": "src/electron/main.js",
   "bin": {
