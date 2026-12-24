@@ -21,10 +21,14 @@ function callbackPage(ok) {
 }
 
 async function runAntigravityOAuthLogin(options = {}) {
-  const client = options.client || antigravityOAuth.discoverOAuthClient({
+  const discovered = options.client || antigravityOAuth.discoverOAuthClient({
     env: options.env,
     logger: options.logger
   });
+  const fallback = options.fallbackClient && options.fallbackClient.clientId && options.fallbackClient.clientSecret
+    ? { clientId: String(options.fallbackClient.clientId).trim(), clientSecret: String(options.fallbackClient.clientSecret).trim() }
+    : null;
+  const client = discovered || fallback;
   if (!client) {
     throw loginError(
       'OAUTH_CLIENT_NOT_FOUND',

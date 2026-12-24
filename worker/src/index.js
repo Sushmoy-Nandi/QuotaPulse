@@ -98,6 +98,31 @@ function sseFormat(event, data) {
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') return textResponse(204, '');
+    const url = new URL(request.url);
+    if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/') {
+      const body = request.method === 'HEAD' ? null : mobileDashboard.renderMobileDashboardHtml();
+      return new Response(body, {
+        status: 200,
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+          ...CORS_HEADERS
+        }
+      });
+    }
+    if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/manifest.webmanifest') {
+      const body = request.method === 'HEAD' ? null : mobileDashboard.renderWebManifestJson();
+      return new Response(body, {
+        status: 200,
+        headers: {
+          'content-type': 'application/manifest+json; charset=utf-8',
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+          ...CORS_HEADERS
+        }
+      });
+    }
     const id = env.HUB.idFromName('hub');
     const stub = env.HUB.get(id);
     return stub.fetch(request);

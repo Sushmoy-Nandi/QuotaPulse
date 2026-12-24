@@ -1122,8 +1122,17 @@ async function addAntigravityManagedAccount() {
   const controller = new AbortController();
   antigravityOAuthLoginController = controller;
   try {
+    let fallbackClient = null;
+    for (const existingAccount of normalizeAntigravityManagedAccounts(settings?.antigravityManagedAccounts)) {
+      const stored = readAntigravityCredential(existingAccount.id);
+      if (stored?.clientId && stored?.clientSecret) {
+        fallbackClient = { clientId: stored.clientId, clientSecret: stored.clientSecret };
+        break;
+      }
+    }
     const { credential, identity } = await runAntigravityOAuthLogin({
       env: process.env,
+      fallbackClient,
       fetch: electronLimitsFetch(),
       openExternal: (url) => shell.openExternal(url),
       signal: controller.signal,

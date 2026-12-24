@@ -130,8 +130,11 @@ function candidateOAuthArtifacts(options = {}) {
     const localAppData = trimmed(env.LOCALAPPDATA) || path.join(home, 'AppData', 'Local');
     const programFiles = trimmed(env.ProgramFiles) || 'C:\\Program Files';
     const roots = [
+      path.join(localAppData, 'Programs', 'Antigravity IDE'),
       path.join(localAppData, 'Programs', 'Antigravity'),
+      path.join(localAppData, 'Antigravity IDE'),
       path.join(localAppData, 'Antigravity'),
+      path.join(programFiles, 'Antigravity IDE'),
       path.join(programFiles, 'Antigravity')
     ];
     const relative = [
@@ -145,8 +148,11 @@ function candidateOAuthArtifacts(options = {}) {
   }
   if (platform === 'linux') {
     const roots = [
+      '/usr/share/antigravity-ide',
       '/usr/share/antigravity',
+      '/opt/Antigravity IDE',
       '/opt/Antigravity',
+      path.join(home, '.local', 'share', 'antigravity-ide'),
       path.join(home, '.local', 'share', 'antigravity')
     ];
     const relative = [
@@ -158,6 +164,8 @@ function candidateOAuthArtifacts(options = {}) {
     return roots.flatMap((root) => relative.map((entry) => path.join(root, entry)));
   }
   const roots = [
+    '/Applications/Antigravity IDE.app',
+    path.join(home, 'Applications', 'Antigravity IDE.app'),
     '/Applications/Antigravity.app',
     path.join(home, 'Applications', 'Antigravity.app'),
     '/Applications/Gemini.app',
