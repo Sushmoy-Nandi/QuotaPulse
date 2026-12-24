@@ -17,18 +17,22 @@ function sourceBetween(startMarker, endMarker) {
   return main.slice(start, end);
 }
 
-test('upstream GitHub app updates are disabled in main and removed from renderer UI', () => {
+test('QuotaPulse GitHub app updates are wired in main and exposed in renderer UI', () => {
   const provider = sourceBetween('async function checkAppUpdateProvider', 'function deriveAppUpdateState');
-  const derive = sourceBetween('function deriveAppUpdateState', 'function restoreDismissedAppUpdate');
+  const derive = sourceBetween('function deriveAppUpdateState', 'function startAppUpdateBackgroundChecks');
 
-  assert.match(provider, /errorKind:\s*'disabled'/);
-  assert.doesNotMatch(provider, /checkLatestRelease|autoUpdater\.checkForUpdates/);
-  assert.match(derive, /latest:\s*null/);
-  assert.match(derive, /hasUpdate:\s*false/);
-  assert.match(derive, /showUpdateNotice:\s*false/);
-  assert.doesNotMatch(main, /maybeRunBackgroundUpdateCheck|startAppUpdateBackgroundChecks/);
-  assert.doesNotMatch(html, /app-update-settings|id="appUpdatePill"|id="appUpdatePopover"|id="appUpdateCheckButton"|id="appUpdateViewReleaseButton"/);
-  assert.doesNotMatch(renderer, /getAppUpdateState\(\)|onAppUpdatePush/);
+  assert.match(provider, /autoUpdater\.checkForUpdates\(\)/);
+  assert.match(provider, /checkLatestRelease\(app\.getVersion\(\)\)/);
+  assert.match(derive, /deriveAppUpdateAvailability\(/);
+  assert.match(main, /startAppUpdateBackgroundChecks\(\)/);
+  assert.doesNotMatch(main, /Javis603|javis-ai\.com/);
+  assert.match(html, /app-update-settings/);
+  assert.match(html, /id="appUpdatePill"/);
+  assert.match(html, /id="appUpdatePopover"/);
+  assert.match(html, /id="appUpdateCheckButton"/);
+  assert.match(html, /id="appUpdateViewReleaseButton"/);
+  assert.match(renderer, /getAppUpdateState\?\.\(\)/);
+  assert.match(renderer, /onAppUpdatePush\?\.\(/);
 });
 
 test('automatic updates default to false', () => {

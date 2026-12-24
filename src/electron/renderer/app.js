@@ -11104,6 +11104,12 @@ async function init() {
   await refreshHubInfo();
   void refreshHubBuildStatus();
   void loadNotificationConfig();
+  try {
+    state.appUpdate = await window.tokenMonitor.getAppUpdateState?.() || null;
+    renderAppUpdatePill();
+    renderSettingsAppUpdateRow();
+    renderAutomaticAppUpdateControl();
+  } catch (_) {}
   await refreshTokscaleStatus();
   restartTimer();
   try {
@@ -11969,6 +11975,15 @@ els.appUpdateViewReleaseButton?.addEventListener('click', async () => {
 els.appUpdateReleaseNotesButton?.addEventListener('click', async () => {
   const url = state.appUpdate?.latest?.htmlUrl;
   if (url) await window.tokenMonitor.openExternal(url);
+});
+
+window.tokenMonitor.onAppUpdatePush?.((next) => {
+  if (!next) return;
+  state.appUpdate = next;
+  renderAppUpdatePill();
+  renderSettingsAppUpdateRow();
+  renderAutomaticAppUpdateControl();
+  renderSettingsSummaries();
 });
 
 window.tokenMonitor.onSettingsPush?.((next) => {

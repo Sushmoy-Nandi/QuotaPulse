@@ -419,12 +419,12 @@ test('the install request goes through the guard before quitAndInstall', () => {
   );
 });
 
-test('disabled app updates report idle non-busy state while preserving install quit handlers', () => {
+test('deriveAppUpdateState exposes install lifecycle flags while preserving install quit handlers', () => {
   const derive = functionSource('function deriveAppUpdateState()');
-  assert.match(derive, /latest:\s*null/);
-  assert.match(derive, /hasUpdate:\s*false/);
-  assert.match(derive, /showUpdateNotice:\s*false/);
-  assert.match(derive, /installBusy:\s*false/);
+  assert.match(derive, /deriveAppUpdateAvailability\(/);
+  assert.match(derive, /installStarting = updateInstallQuit\.isInstalling\(\)/);
+  assert.match(derive, /installRetryBlocked = updateInstallQuit\.isSpent\(\)/);
+  assert.match(derive, /installBusy = Boolean\(/);
 
   const start = main.indexOf('onHandoff: (afterStalledReport) => {');
   assert.ok(start >= 0, 'a late hand-off has to be handled');
@@ -461,7 +461,7 @@ test('an outstanding install is the only thing driving the updater', () => {
   // below, which is the only way this stays enforced as the file grows.
   assert.deepEqual(
     [...owners].sort(),
-    ['downloadAndPrepareAppUpdate', 'installDownloadedAppUpdate']
+    ['checkAppUpdateProvider', 'downloadAndPrepareAppUpdate', 'installDownloadedAppUpdate']
   );
 
   // The check path is gated one level up, in its only caller, so that the cooldown

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.63.0). Defaults to package.json version.'
+        description: 'Release tag (e.g. v0.64.0). Defaults to package.json version.'
         required: false
         default: ''
 
@@ -25,13 +25,16 @@ jobs:
             artifact_name: quotapulse-windows-x64
             artifact_path: |
               dist/QuotaPulse-Setup-*.exe
+              dist/QuotaPulse-Setup-*.exe.blockmap
               dist/QuotaPulse-*.exe
+              dist/latest.yml
           - os: ubuntu-latest
             target: linux
             dist_script: dist:linux
             artifact_name: quotapulse-linux-x64
             artifact_path: |
               dist/QuotaPulse-*.AppImage
+              dist/latest-linux.yml
           - os: macos-15
             target: mac
             arch: arm64
@@ -39,7 +42,10 @@ jobs:
             artifact_name: quotapulse-macos-arm64
             artifact_path: |
               dist/QuotaPulse-*-arm64.dmg
+              dist/QuotaPulse-*-arm64.dmg.blockmap
               dist/QuotaPulse-*-arm64.zip
+              dist/QuotaPulse-*-arm64.zip.blockmap
+              dist/latest-mac-arm64.yml
           - os: macos-15-intel
             target: mac
             arch: x64
@@ -47,7 +53,10 @@ jobs:
             artifact_name: quotapulse-macos-x64
             artifact_path: |
               dist/QuotaPulse-*-x64.dmg
+              dist/QuotaPulse-*-x64.dmg.blockmap
               dist/QuotaPulse-*-x64.zip
+              dist/QuotaPulse-*-x64.zip.blockmap
+              dist/latest-mac-x64.yml
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -70,6 +79,11 @@ jobs:
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Tag macOS updater metadata by architecture
+        if: matrix.target == 'mac'
+        shell: bash
+        run: |
+          cp dist/latest-mac.yml "dist/latest-mac-${{ matrix.arch }}.yml"
       - name: Upload ${{ matrix.artifact_name }}
         uses: actions/upload-artifact@v4
         with:
@@ -84,12 +98,24 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Download all platform builds
         uses: actions/download-artifact@v4
         with:
           path: release-assets
           pattern: quotapulse-*
           merge-multiple: true
+      - name: Merge macOS updater metadata and verify artifact feeds
+        shell: bash
+        run: |
+          node scripts/merge-mac-updater-metadata.js \
+            release-assets/latest-mac.yml \
+            release-assets/latest-mac-arm64.yml \
+            release-assets/latest-mac-x64.yml
+          rm -f release-assets/latest-mac-arm64.yml release-assets/latest-mac-x64.yml
+          node scripts/verify-updater-artifact-names.js release-assets
       - name: Determine release tag
         id: meta
         shell: bash

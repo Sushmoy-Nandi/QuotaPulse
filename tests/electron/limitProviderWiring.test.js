@@ -318,6 +318,7 @@ test('the external URL allowlist admits exactly the provider consoles it should'
     '\nfunction revealWindow(',
     {
       URL,
+      GITHUB_REPO: 'Sushmoy-Nandi/QuotaPulse',
       settings: { copilotEnterpriseHost: '' },
       process: { env: {} },
       isAllowedVerificationUrl,
@@ -363,7 +364,8 @@ test('the external URL allowlist admits exactly the provider consoles it should'
     'https://status.openai.com/',
     'https://status.cursor.com/',
     'https://status.deepseek.com/',
-    'https://www.npmjs.com/package/@tokscale/cli'
+    'https://www.npmjs.com/package/@tokscale/cli',
+    'https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.64.0'
   ];
   for (const url of allowed) assert.equal(isAllowedExternalUrl(url), true, url);
   const denied = [

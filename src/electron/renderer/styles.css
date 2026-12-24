@@ -1168,8 +1168,13 @@ span.settings-note.settings-item-desc {
 .maintenance-actions {
   margin-top: 8px !important;
 }
+.app-update-settings .app-update-version-grid {
+  margin-top: 10px;
+  padding: 6px 0 2px;
+  border-top: 1px solid var(--line);
+}
 .app-update-settings > .app-update-notes {
-  margin-top: 4px;
+  margin-top: 6px;
 }
 .advanced-config-row {
   display: flex;

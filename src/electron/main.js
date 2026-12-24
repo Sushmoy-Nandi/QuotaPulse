@@ -166,8 +166,11 @@ const {
   resetToBundled
 } = require('../shared/tokscaleUpdater');
 const {
+  GITHUB_REPO,
   appUpdateInstallSupport,
+  checkLatestRelease,
   classifyAppUpdateError,
+  deriveAppUpdateAvailability,
   downloadedAppUpdateMatchesLatest,
   installFailureErrorKind,
   latestFromUpdaterInfo,
@@ -6152,42 +6155,95 @@ function configureNativeAppUpdater() {
 }
 
 async function checkAppUpdateProvider() {
-  return {
-    ok: false,
-    newer: false,
-    latest: null,
-    error: 'App updates are disabled',
-    errorKind: 'disabled',
-    checkedAt: new Date().toISOString()
-  };
+  const support = appUpdateInstallSupport({
+    isPackaged: app.isPackaged,
+    platform: process.platform,
+    env: process.env
+  });
+  if (support.supported) {
+    configureNativeAppUpdater();
+    const checkedAt = new Date().toISOString();
+    const result = await autoUpdater.checkForUpdates();
+    const availability = providerUpdateCheckAvailability(result, app.getVersion());
+    if (!availability.valid) {
+      return {
+        ok: false,
+        newer: false,
+        latest: null,
+        error: 'Update metadata missing or invalid',
+        errorKind: 'metadata',
+        checkedAt
+      };
+    }
+    return {
+      ok: true,
+      newer: availability.newer,
+      latest: availability.latest,
+      clearLatest: availability.clearLatest,
+      error: null,
+      errorKind: null,
+      checkedAt
+    };
+  }
+  return checkLatestRelease(app.getVersion());
 }
 
 function deriveAppUpdateState() {
   const currentVersion = app.getVersion();
-  const installSupport = appUpdateInstallSupport({ isPackaged: app.isPackaged, platform: process.platform, env: process.env });
+  const block = settings?.appUpdate || {};
+  const latest = block.lastKnownLatest || null;
+  const dismissedVersion = block.dismissedVersion || null;
+  const installSupport = appUpdateInstallSupport({
+    isPackaged: app.isPackaged,
+    platform: process.platform,
+    env: process.env
+  });
+  const availability = deriveAppUpdateAvailability({
+    currentVersion,
+    latest,
+    dismissedVersion,
+    phase: appUpdateNativeState.phase,
+    downloadedVersion: appUpdateNativeState.version
+  });
+  const installStarting = updateInstallQuit.isInstalling();
+  const installRetryBlocked = updateInstallQuit.isSpent();
+  const installBusy = Boolean(
+    appUpdateNativeBusy
+    || installStarting
+    || appUpdateNativeState.phase === 'checking'
+    || appUpdateNativeState.phase === 'downloading'
+  );
   return {
     currentVersion,
-    latest: null,
-    hasUpdate: false,
-    showUpdateNotice: false,
-    dismissedVersion: null,
-    lastCheckedAt: null,
-    lastAttemptAt: null,
-    checking: false,
-    lastError: null,
-    lastErrorKind: null,
+    latest,
+    hasUpdate: availability.hasUpdate,
+    showUpdateNotice: availability.showUpdateNotice,
+    dismissedVersion,
+    lastCheckedAt: block.lastCheckedAt || null,
+    lastAttemptAt: appUpdateLastAttemptAt || block.lastCheckedAt || null,
+    checking: Boolean(appUpdateCheckPromise),
+    lastError: appUpdateLastError?.message || null,
+    lastErrorKind: appUpdateLastError?.kind || null,
     installSupported: installSupport.supported,
     installSupportReason: installSupport.reason,
-    installPhase: 'idle',
-    installProgress: null,
-    installVersion: null,
-    installError: null,
-    installErrorKind: null,
-    downloaded: false,
-    installStarting: false,
-    installRetryBlocked: false,
-    installBusy: false
+    installPhase: appUpdateNativeState.phase,
+    installProgress: appUpdateNativeState.progress,
+    installVersion: appUpdateNativeState.version,
+    installError: appUpdateNativeState.error,
+    installErrorKind: appUpdateNativeState.errorKind || null,
+    downloaded: availability.downloaded,
+    installStarting,
+    installRetryBlocked,
+    installBusy
   };
+}
+
+function startAppUpdateBackgroundChecks() {
+  setTimeout(() => { void runAppUpdateCheck(); }, 8000);
+  if (appUpdateBackgroundTimer) clearInterval(appUpdateBackgroundTimer);
+  appUpdateBackgroundTimer = setInterval(() => {
+    void runAppUpdateCheck();
+  }, 60 * 60 * 1000);
 }
 
 function restoreDismissedAppUpdate(version) {
@@ -6426,6 +6482,13 @@ function isAllowedExternalUrl(value) {
   if (isAllowedVerificationUrl(value, enterpriseHost)) return true;
   if (isAllowedCodexLoginUrl(value)) return true;
   if (parsed.hostname === 'www.npmjs.com' && parsed.pathname.startsWith('/package/@tokscale/')) return true;
+  if (
+    GITHUB_REPO
+    && parsed.hostname === 'github.com'
+    && (parsed.pathname === `/${GITHUB_REPO}` || parsed.pathname.startsWith(`/${GITHUB_REPO}/`))
+  ) {
+    return true;
+  }
   if (parsed.hostname === 'codex-resets.com' && (parsed.pathname === '' || parsed.pathname === '/')) return true;
   // Provider console links come from each account declaration's urlPolicy.
   if (limitProviderUrlAllowed(parsed.hostname, parsed.pathname)) return true;
@@ -6873,6 +6936,7 @@ app.whenReady().then(() => {
   rateRefreshTimer = setInterval(() => { refreshExchangeRates(); }, 6 * 60 * 60 * 1000);
   syncEdgeDock();
   setTimeout(() => { checkTokscaleNpm({ silent: true }); }, 2000);
+  startAppUpdateBackgroundChecks();
   ipcMain.handle('settings:get', () => settingsForRenderer());
   ipcMain.handle('appearance:getBackgroundImage', () => getBackgroundImage(app.getPath('userData')));
   ipcMain.handle('appearance:chooseBackgroundImage', async () => {
@@ -7866,6 +7930,9 @@ app.whenReady().then(() => {
       // Re-project the cached aggregate immediately. The Hub can be offline and
       // therefore may not send another frame after this local-only setting changes.
       refreshLimitStatsPresentation();
+    }
+    if (settings.automaticAppUpdates && !previousSettingsState.automaticAppUpdates) {
+      void maybeDownloadAutomaticAppUpdate(deriveAppUpdateState());
     }
     if (JSON.stringify(settings.modelAliases) !== JSON.stringify(previousSettingsState.modelAliases)
       || settings.modelAliasGrouping !== previousSettingsState.modelAliasGrouping) {

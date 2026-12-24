@@ -2,7 +2,7 @@
 
 const semver = require('semver');
 
-const GITHUB_REPO = '';
+const GITHUB_REPO = 'Sushmoy-Nandi/QuotaPulse';
 const RELEASES_LATEST_URL = GITHUB_REPO ? `https://github.com/${GITHUB_REPO}/releases/latest` : '';
 const REQUEST_TIMEOUT_MS = 10 * 1000;
 const APP_UPDATE_BACKGROUND_COOLDOWN_MS = 24 * 60 * 60 * 1000;

@@ -15,9 +15,11 @@ function read(name) {
   return fs.readFileSync(path.join(rendererDir, name), 'utf8');
 }
 
-test('App Updates release-note UI is removed from index.html', () => {
+test('App Updates release-note UI is wired in index.html', () => {
   const html = read('index.html');
-  assert.doesNotMatch(html, /id="appUpdateNotes"|id="appUpdatePill"|id="appUpdatePopover"/);
+  assert.match(html, /id="appUpdateNotes"/);
+  assert.match(html, /id="appUpdatePill"/);
+  assert.match(html, /id="appUpdatePopover"/);
 });
 
 test('footer update pill yields its space while utility actions are disclosed', () => {

@@ -48,23 +48,24 @@ test('the automatic downloader stands down once an attempt is spent', () => {
   }), false);
 });
 
-test('source-mode release checks are disabled with no upstream GitHub repo configured', () => {
-  assert.equal(RELEASES_LATEST_URL, '');
+test('source-mode release checks target the QuotaPulse GitHub repository', () => {
+  assert.equal(RELEASES_LATEST_URL, 'https://github.com/Sushmoy-Nandi/QuotaPulse/releases/latest');
 });
 
-test('source-mode release checks fail cleanly as disabled without calling fetch', async () => {
+test('source-mode release checks parse a newer GitHub release payload', async () => {
   const originalFetch = global.fetch;
-  let called = false;
-  global.fetch = async () => {
-    called = true;
-    return { ok: true, json: async () => ({ tag_name: 'v0.40.0' }) };
+  let requestedUrl = '';
+  global.fetch = async (url) => {
+    requestedUrl = String(url);
+    return { ok: true, json: async () => ({ tag_name: 'v0.65.0', name: 'QuotaPulse v0.65.0' }) };
   };
   try {
-    const result = await checkLatestRelease('0.39.0');
-    assert.equal(called, false);
-    assert.equal(result.ok, false);
-    assert.equal(result.newer, false);
-    assert.equal(result.errorKind, 'disabled');
+    const result = await checkLatestRelease('0.64.0');
+    assert.equal(requestedUrl, 'https://github.com/Sushmoy-Nandi/QuotaPulse/releases/latest');
+    assert.equal(result.ok, true);
+    assert.equal(result.newer, true);
+    assert.equal(result.latest?.version, '0.65.0');
+    assert.equal(result.latest?.htmlUrl, 'https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.65.0');
   } finally {
     global.fetch = originalFetch;
   }
@@ -644,7 +645,7 @@ test('parseLatestReleasePayload returns normalized object for valid payload', ()
     version: '0.1.3',
     tag: 'v0.1.3',
     name: 'Token Monitor 0.1.3',
-    htmlUrl: '',
+    htmlUrl: 'https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.1.3',
     publishedAt: '2026-05-26T12:00:00Z',
     releaseNotes: {
       en: [{ title: 'Added', items: ['Release summaries in the app.'] }]
@@ -669,14 +670,14 @@ test('parseLatestReleasePayload returns null for invalid or missing tag', () => 
   assert.equal(parseLatestReleasePayload('not an object'), null);
 });
 
-test('parseLatestReleasePayload leaves htmlUrl empty when no GitHub repo is configured', () => {
+test('parseLatestReleasePayload always constructs canonical QuotaPulse release URL from tag', () => {
   assert.equal(parseLatestReleasePayload({
     tag_name: 'v0.1.3',
     html_url: 'http://example.com'
-  }).htmlUrl, '');
+  }).htmlUrl, 'https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.1.3');
   assert.equal(parseLatestReleasePayload({
     tag_name: 'v0.1.3'
-  }).htmlUrl, '');
+  }).htmlUrl, 'https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.1.3');
 });
 
 test('latestFromUpdaterInfo normalizes provider metadata and release notes', () => {
@@ -690,7 +691,7 @@ test('latestFromUpdaterInfo normalizes provider metadata and release notes', () 
     version: '0.40.0',
     tag: 'v0.40.0',
     name: 'Token Monitor 0.40.0',
-    htmlUrl: '',
+    htmlUrl: 'https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.40.0',
     publishedAt: '2026-08-03T08:00:00Z',
     releaseNotes: { en: [{ title: 'Fixed', items: ['Updater fix.'] }] }
   });

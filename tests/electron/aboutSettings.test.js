@@ -21,7 +21,9 @@ test('General settings ends with a compact About section without third-party Git
   assert.doesNotMatch(general, /id="openWebsiteButton"/);
   assert.doesNotMatch(general, /id="reportIssueButton"/);
   assert.doesNotMatch(general, /id="openTokscaleLinkButton"/);
-  assert.doesNotMatch(general, /app-update-settings|appUpdateCheckButton|appUpdateViewReleaseButton/);
+  assert.match(general, /app-update-settings/);
+  assert.match(general, /id="appUpdateCheckButton"/);
+  assert.match(general, /id="appUpdateViewReleaseButton"/);
   assert.ok(general.indexOf('settings.advanced.title') < general.indexOf('settings.about.title'));
 });
 

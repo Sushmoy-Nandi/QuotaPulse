@@ -1,7 +1,7 @@
 {
   "name": "token-monitor",
   "productName": "QuotaPulse",
-  "version": "0.63.0",
+  "version": "0.64.0",
   "description": "QuotaPulse — Live AI token, cost & quota monitor with real-time Telegram, Email, Desktop & Webhook alerts.",
   "main": "src/electron/main.js",
   "scripts": {
@@ -37,6 +37,14 @@
   "build": {
     "appId": "com.javis.tokenmonitor",
     "productName": "QuotaPulse",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Sushmoy-Nandi",
+        "repo": "QuotaPulse",
+        "releaseType": "release"
+      }
+    ],
     "directories": {
       "output": "dist"
     },

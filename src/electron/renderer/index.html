@@ -66,6 +66,40 @@
                 <span id="startupNote" class="settings-note settings-item-desc" data-i18n="settings.startup.available">Available in packaged builds. On Linux, run the AppImage build to enable.</span>
               </label>
             </div>
+            <div class="settings-subgroup maintenance-section app-update-settings">
+              <div class="settings-group-header maintenance-header">
+                <span data-i18n="settings.appUpdate.title">App Updates</span>
+                <span data-i18n="settings.appUpdate.source">GitHub releases</span>
+              </div>
+              <label id="automaticAppUpdatesRow" class="checkbox-label settings-item">
+                <span class="settings-item-text">
+                  <span class="settings-item-title" data-i18n="settings.appUpdate.automatic">Download updates automatically</span>
+                </span>
+                <input id="automaticAppUpdatesInput" type="checkbox" />
+                <span id="automaticAppUpdatesNote" class="settings-note settings-item-desc" data-i18n="settings.appUpdate.automaticDescription">Download updates in the background and prompt to restart when ready.</span>
+              </label>
+              <div class="maintenance-version-grid app-update-version-grid">
+                <div class="maintenance-version-item"><span data-i18n="settings.appUpdate.installed">Installed</span><strong id="appUpdateInstalled">—</strong></div>
+                <div class="maintenance-version-item"><span data-i18n="settings.appUpdate.latest">Latest</span><strong id="appUpdateLatest" data-i18n="settings.common.notChecked">Not checked</strong></div>
+              </div>
+              <div id="appUpdateNotes" class="app-update-notes hidden">
+                <button id="appUpdateNotesToggle" type="button" class="app-update-notes-toggle" aria-expanded="false" aria-controls="appUpdateNotesDetails">
+                  <span class="app-update-notes-disclosure settings-section-disclosure" aria-hidden="true"></span>
+                  <span id="appUpdateNotesTitle"></span>
+                </button>
+                <div id="appUpdateNotesDetails" class="app-update-notes-details accordion-animated-container hidden" aria-hidden="true" inert>
+                  <div class="accordion-animation-inner app-update-notes-content">
+                    <div id="appUpdateNotesBody" class="app-update-notes-body"></div>
+                    <button id="appUpdateReleaseNotesButton" type="button" class="inline-link hidden" data-i18n="settings.appUpdate.viewRelease">View release</button>
+                  </div>
+                </div>
+              </div>
+              <div id="appUpdateMessage" class="tokscale-message" role="status" aria-live="polite"></div>
+              <div class="settings-actions maintenance-actions">
+                <button id="appUpdateCheckButton" type="button" data-i18n="settings.appUpdate.check">Check for updates</button>
+                <button id="appUpdateViewReleaseButton" type="button" class="hidden" data-i18n="settings.appUpdate.viewRelease">View release</button>
+              </div>
+            </div>
             <div class="settings-subgroup">
               <div class="settings-group-header"><span data-i18n="settings.integrations.title">Integrations</span></div>
               <label class="checkbox-label settings-item">
@@ -1800,6 +1834,18 @@
           <span class="live-token-rate-icon" aria-hidden="true"></span>
           <span id="liveTokenRateValue" class="live-token-rate-value">— tok/s</span>
         </button>
+        <div id="appUpdatePill" class="update-pill hidden" role="group">
+          <button id="appUpdatePillAction" class="update-pill-action" type="button">
+            <span id="appUpdatePillLabel" class="update-pill-label"></span>
+          </button>
+          <button id="appUpdatePillRestart" class="update-pill-restart hidden" type="button">
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.3-3.4"/><path d="M13 2.8v2.7h-2.7"/></svg>
+            <span id="appUpdatePillRestartLabel" class="update-pill-restart-label"></span>
+          </button>
+          <button id="appUpdatePillDismiss" class="update-pill-dismiss" type="button" title="Dismiss" aria-label="Dismiss" data-i18n-title="settings.common.dismiss" data-i18n-aria-label="settings.common.dismiss">
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>
+          </button>
+        </div>
         <span id="footerActionSlot">
           <span id="utilityActions" class="utility-actions">
             <button id="refreshButton" class="refresh-button" title="Refresh" aria-label="Refresh"><span class="refresh-button-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.3-3.4"/><path d="M13 2.8v2.7h-2.7"/></svg></span><span class="refresh-button-spinner" aria-hidden="true"></span></button>
@@ -1807,6 +1853,19 @@
           </span>
         </span>
       </footer>
+      <div id="appUpdatePopover" class="app-update-popover" popover="auto" role="dialog" aria-labelledby="appUpdatePopoverTitle">
+        <div class="app-update-popover-header">
+          <strong id="appUpdatePopoverTitle"></strong>
+          <button id="appUpdatePopoverClose" class="app-update-popover-close" type="button" title="Close" aria-label="Close" data-i18n-title="settings.common.close" data-i18n-aria-label="settings.common.close">
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>
+          </button>
+        </div>
+        <div id="appUpdatePopoverBody" class="app-update-notes-body"></div>
+        <div class="app-update-popover-actions">
+          <button id="appUpdatePopoverAction" class="app-update-popover-primary" type="button"></button>
+          <button id="appUpdatePopoverRelease" class="inline-link hidden" type="button" data-i18n="settings.appUpdate.viewRelease">View release</button>
+        </div>
+      </div>
     </main>
     <button id="floatingBubbleTab" class="floating-bubble-tab" type="button" title="Show QuotaPulse" aria-label="Show QuotaPulse" data-i18n-title="floatingBubble.expand" data-i18n-aria-label="floatingBubble.expand">
       <span id="floatingBubbleContent" aria-hidden="true"><svg class="app-brand-logo" viewBox="0 0 24 24" aria-hidden="true"><path class="app-brand-ring" d="M18.6 6.8A8.5 8.5 0 1 0 18.6 17.2"/><path class="app-brand-pulse" d="M6.2 12h2.6l2-5.2 2.4 10 1.9-4.8h5.3"/></svg></span>
