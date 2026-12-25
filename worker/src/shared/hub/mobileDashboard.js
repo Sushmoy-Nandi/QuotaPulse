@@ -1837,6 +1837,8 @@ const DASHBOARD_CLIENT_JS = `(function () {
       summarySent: 'Summary digest sent!',
       summaryFailed: 'Could not send summary',
       quietUpdated: 'Quiet Hours updated.',
+      offlineAlarmPrefix: 'Offline alarm: ',
+      offlineAlarmNone: 'No offline alarm queued',
       mute2h: 'Mute 2h',
       mutedUntil: 'Muted',
       unmute: 'Unmute',
@@ -1899,6 +1901,8 @@ const DASHBOARD_CLIENT_JS = `(function () {
       summarySent: 'সারসংক্ষেপ পাঠানো হয়েছে!',
       summaryFailed: 'সারসংক্ষেপ পাঠানো যায়নি',
       quietUpdated: 'কোয়ায়েট আওয়ার্স আপডেট হয়েছে।',
+      offlineAlarmPrefix: 'অফলাইন অ্যালার্ম: ',
+      offlineAlarmNone: 'কোনো অফলাইন অ্যালার্ম নেই',
       mute2h: '২ ঘঃ মিউট',
       mutedUntil: 'মিউট',
       unmute: 'আনমিউট',
@@ -2105,6 +2109,7 @@ const DASHBOARD_CLIENT_JS = `(function () {
     weeklyChart: document.getElementById('weekly-chart'),
     weeklySummary: document.getElementById('weekly-summary'),
     remoteTitle: document.getElementById('remote-title'),
+    remoteAlarmMeta: document.getElementById('remote-alarm-meta'),
     remoteQuietBtn: document.getElementById('remote-quiet-btn'),
     remoteDigestBtn: document.getElementById('remote-digest-btn'),
     remoteMuteChips: document.getElementById('remote-mute-chips'),
@@ -2987,6 +2992,22 @@ const DASHBOARD_CLIENT_JS = `(function () {
 
   function renderRemoteControls(stats, nowMs) {
     if (!el.remoteQuietBtn || !el.remoteDigestBtn || !el.remoteMuteChips) return;
+    if (el.remoteAlarmMeta) {
+      const nextIso = state.notifDoc && state.notifDoc.nextScheduledAlertAt
+        ? String(state.notifDoc.nextScheduledAlertAt)
+        : '';
+      const nextMs = nextIso ? Date.parse(nextIso) : NaN;
+      const tz = state.notifDoc && state.notifDoc.config && state.notifDoc.config.timeZone
+        ? String(state.notifDoc.config.timeZone)
+        : '';
+      if (Number.isFinite(nextMs)) {
+        el.remoteAlarmMeta.textContent = tr('offlineAlarmPrefix') + RotationPlanner.formatClockTime(nextMs, tz);
+      } else if (state.notifDoc) {
+        el.remoteAlarmMeta.textContent = tr('offlineAlarmNone');
+      } else {
+        el.remoteAlarmMeta.textContent = '';
+      }
+    }
     const qh = state.notifDoc && state.notifDoc.config && state.notifDoc.config.quietHours;
     const qhEnabled = Boolean(qh && qh.enabled);
     const qhWindow = qh && qh.start && qh.end ? ' (' + qh.start + '–' + qh.end + ')' : '';
@@ -3799,6 +3820,7 @@ function renderMobileDashboardHtml({
       <section class="section" aria-label="Remote Controls">
         <div class="section-head">
           <h2 id="remote-title" class="section-title">Remote Controls</h2>
+          <span id="remote-alarm-meta" class="section-meta tnum"></span>
         </div>
         <div class="card">
           <div class="remote-bar">

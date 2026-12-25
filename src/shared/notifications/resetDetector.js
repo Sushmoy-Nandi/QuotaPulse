@@ -916,7 +916,10 @@ function nextScheduledAlertTimeMs(limits, state, options = {}) {
     }
 
     if (cfg.notifyOnReset && (snap.usedPercent === null || snap.usedPercent > 0)) {
-      const resetCycleKey = `${entry.windowKey}@${snap.resetsAtIso}`;
+      // Prefix scheduled offline resets separately from online Case-2 reset keys,
+      // because an online reset from T1 -> T2 records `${windowKey}@${T2}` in
+      // notifiedCycles; sharing that key would suppress the offline alarm at T2.
+      const resetCycleKey = `scheduled_reset:${entry.windowKey}@${snap.resetsAtIso}`;
       const resetDueAtMs = snap.resetsAtMs + Math.max(0, cfg.scheduledResetBufferMs);
       const tooOld = (cfg.nowMs - snap.resetsAtMs) > cfg.pendingTtlMs;
       if (
@@ -994,7 +997,7 @@ function detectScheduledLimitAlerts(limits, state, options = {}) {
         && (cfg.nowMs - snap.resetsAtMs) <= cfg.pendingTtlMs;
 
       if (resetDue) {
-        const cycleKey = `${entry.windowKey}@${snap.resetsAtIso}`;
+        const cycleKey = `scheduled_reset:${entry.windowKey}@${snap.resetsAtIso}`;
         nextState.windows[entry.windowKey] = {
           resetsAt: snap.resetsAtIso,
           usedPercent: 0,

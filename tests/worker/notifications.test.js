@@ -1211,6 +1211,102 @@ test('Worker Durable Object alarm dispatches offline pre-reset and reset Telegra
   assert.equal(outbound.length, 2);
 });
 
+test('Worker Durable Object offline alarm still schedules and fires after a prior online reset on the same window', async () => {
+  const botToken = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw';
+  const { hub, state } = await createWorkerHub({
+    TOKEN_MONITOR_SECRET: 'shh',
+    TOKEN_MONITOR_TELEGRAM_BOT_TOKEN: botToken
+  });
+
+  let currentMs = Date.parse('2026-12-24T10:00:00.000Z');
+  hub.now = () => currentMs;
+
+  const outbound = [];
+  hub.fetchImpl = async (url, init = {}) => {
+    outbound.push({ url: String(url), body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: outbound.length } }), { status: 200 });
+  };
+
+  await hub.fetch(authedRequest('/api/notifications', {
+    method: 'PUT',
+    body: {
+      baseUpdatedAt: '',
+      config: {
+        enabled: true,
+        timeZone: 'Asia/Dhaka',
+        notifyOnReset: true,
+        notifyOnPreReset: false,
+        desktopEnabled: false,
+        emailEnabled: false,
+        telegramEnabled: true,
+        webhookEnabled: false,
+        telegram: { chatIds: ['2083285237'] }
+      }
+    }
+  }));
+
+  const t1 = '2026-12-24T11:47:00.000Z';
+  const t2 = '2026-12-24T16:47:00.000Z';
+  const t3 = '2026-12-24T21:47:00.000Z';
+  const t2Ms = Date.parse(t2);
+
+  const postCodex = async (usedPercent, resetsAt) => {
+    await hub.fetch(authedRequest('/api/ingest', {
+      method: 'POST',
+      headers: { 'x-token-monitor-response': 'minimal' },
+      body: {
+        deviceId: 'pc',
+        updatedAt: new Date(currentMs).toISOString(),
+        limits: {
+          updatedAt: new Date(currentMs).toISOString(),
+          providers: [
+            {
+              provider: 'codex',
+              accountKey: 'sha256:codex-1',
+              accountEmail: 'user@example.com',
+              accountLabel: 'Plus',
+              status: 'ok',
+              updatedAt: new Date(currentMs).toISOString(),
+              windows: [
+                { kind: 'session', label: '5-hour', usedPercent, remainingPercent: 100 - usedPercent, resetsAt }
+              ]
+            }
+          ]
+        }
+      }
+    }));
+    await hub.flushNotifications();
+  };
+
+  // 1. PC is ON and uses Codex before T1.
+  await postCodex(60, t1);
+  assert.equal(outbound.length, 0);
+
+  // 2. T1 arrives while PC is ON -> Case-2 online reset fires and records `...@T2` in notifiedCycles.
+  currentMs = Date.parse('2026-12-24T11:47:30.000Z');
+  await postCodex(0, t2);
+  assert.equal(outbound.length, 1);
+
+  // 3. User works during T2 cycle (35% used) and turns PC OFF before T2.
+  currentMs = Date.parse('2026-12-24T14:30:00.000Z');
+  await postCodex(35, t2);
+  assert.equal(outbound.length, 1);
+  // Regression check: alarm MUST be armed for T2 + 5s (not suppressed by Case-2's `@T2` key!).
+  assert.equal(state.alarmMs, t2Ms + 5_000);
+
+  // 4. PC is OFF at T2 + 5s -> Cloudflare DO alarm fires offline reset alert!
+  currentMs = state.alarmMs;
+  await hub.alarm();
+  assert.equal(outbound.length, 2);
+  assert.match(outbound[1].body.caption, /35% -&gt; 0% used/);
+  assert.equal(state.alarmMs, null);
+
+  // 5. PC wakes up later with rolled T3 window -> zero duplicate alert!
+  currentMs = Date.parse('2026-12-24T18:00:00.000Z');
+  await postCodex(0, t3);
+  assert.equal(outbound.length, 2);
+});
+
 test('Worker Durable Object alarm retries failed offline Telegram delivery on the next alarm tick', async () => {
   const botToken = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw';
   const { hub, state } = await createWorkerHub({
