@@ -1264,6 +1264,139 @@ button, input {
   border-top: 1px solid var(--border);
 }
 
+/* Clock Optimizer & Monthly AI Wrapped */
+.clock-select {
+  appearance: none;
+  background: var(--surface-sunken);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.clock-select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.clock-summary {
+  font-size: 12px;
+  color: var(--text-secondary);
+  padding-bottom: 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  line-height: 1.45;
+}
+
+.clock-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.clock-row:last-child { border-bottom: none; padding-bottom: 2px; }
+
+.clock-row-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.clock-acct {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.clock-acct-sub {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 170px;
+}
+
+.clock-times {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.clock-action {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.wrapped-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.wrapped-tile {
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.wrapped-label {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.wrapped-val {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wrapped-val.green { color: var(--green-text); }
+.wrapped-val.accent { color: var(--accent); }
+.wrapped-val.sm { font-size: 14px; }
+
+.wrapped-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wrapped-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
 @media (min-width: 480px) {
   .btn-text-sm { display: inline; }
 }
@@ -1782,6 +1915,7 @@ const DASHBOARD_CLIENT_JS = `(function () {
     }
     return {
       buildRotationPlan: buildRotationPlan,
+      extractAccounts: extractAccounts,
       formatClockTime: formatClockTime,
       formatShiftRange: formatShiftRange
     };
@@ -1812,6 +1946,33 @@ const DASHBOARD_CLIENT_JS = `(function () {
       rotationNow: 'Now',
       rotationNext: 'Next switch',
       rotationGap: 'Cooldown gap',
+      clockTitle: '5-Hour Clock Optimizer',
+      clockCycles: 'cycles',
+      clockPrime: 'Prime',
+      clockReset: 'Reset',
+      clockStaggerPrefix: 'Stagger every ',
+      clockExtraSuffix: ' extra cycles unlocked vs starting together',
+      clockHoldZeroGap: 'Optimal staggered prime schedule · zero dead-zones',
+      clockRunning: 'Clock running — resets at ',
+      clockReadyPrime: 'Ready — send 1 prompt at ',
+      clockReadyPrimeEnd: ' to unlock early reset',
+      clockHoldFresh: 'Hold fresh until ',
+      clockEmpty: 'Connect active AI quota accounts to compute your optimal staggered prime times.',
+      wrappedTitle: 'AI Coding Wrapped & README',
+      wrappedTokens: '30d Tokens',
+      wrappedValue: 'API Value',
+      wrappedTopModel: 'Top Model & Tool',
+      wrappedStreak: 'Streak & Peak Day',
+      wrappedDays: 'days',
+      wrappedPeak: 'Peak ',
+      wrappedSaved: ' saved',
+      wrappedCacheHit: '% cache',
+      wrappedDownloadSvg: 'Download Wrapped SVG',
+      wrappedCopyReadme: 'Copy README Card',
+      wrappedDownloaded: 'Wrapped SVG downloaded!',
+      wrappedCopied: 'README Markdown copied! (Set PUBLIC_STATS_ENABLED=1 on Worker for live GitHub badge)',
+      wrappedCopyFallback: 'Copy this Markdown: ',
+      wrappedNoData: 'Sync usage data to generate your Monthly AI Coding Wrapped card.',
       resetTimeline: 'Next 24h Reset Timeline',
       weeklyChart: '7-Day Usage & Cost',
       chartCost: 'Cost',
@@ -1876,6 +2037,33 @@ const DASHBOARD_CLIENT_JS = `(function () {
       rotationNow: 'এখন',
       rotationNext: 'পরবর্তী সুইচ',
       rotationGap: 'কুলডাউন বিরতি',
+      clockTitle: '৫ ঘণ্টার ক্লক অপ্টিমাইজার',
+      clockCycles: 'সাইকেল',
+      clockPrime: 'প্রাইম',
+      clockReset: 'রিসেট',
+      clockStaggerPrefix: 'প্রতি ',
+      clockExtraSuffix: 'টি অতিরিক্ত সাইকেল আনলক হবে (একসাথে শুরুর চেয়ে)',
+      clockHoldZeroGap: 'অপ্টিমাল স্ট্যাগার্ড শিডিউল · বিরতিহীন রিসেট',
+      clockRunning: 'ক্লক চলছে — রিসেট ',
+      clockReadyPrime: 'রেডি — ',
+      clockReadyPrimeEnd: '-এ ১টি প্রম্পট দিয়ে আগে রিসেট আনলক করুন',
+      clockHoldFresh: 'ফ্রেশ রাখুন ',
+      clockEmpty: 'স্ট্যাগার্ড প্রাইম শিডিউল দেখতে সক্রিয় AI কোটা অ্যাকাউন্ট সংযুক্ত করুন।',
+      wrappedTitle: 'AI কোডিং র‍্যাপড ও README কার্ড',
+      wrappedTokens: '৩০ দিনের টোকেন',
+      wrappedValue: 'API ভ্যালু',
+      wrappedTopModel: 'শীর্ষ মডেল ও টুল',
+      wrappedStreak: 'স্ট্রিক ও পিক ডে',
+      wrappedDays: 'দিন',
+      wrappedPeak: 'পিক ',
+      wrappedSaved: ' সাশ্রয়',
+      wrappedCacheHit: '% ক্যাশ',
+      wrappedDownloadSvg: 'Wrapped SVG ডাউনলোড',
+      wrappedCopyReadme: 'README কার্ড কপি',
+      wrappedDownloaded: 'Wrapped SVG ডাউনলোড হয়েছে!',
+      wrappedCopied: 'README মার্কডাউন কপি হয়েছে! (লাইভ ব্যাজের জন্য Worker-এ PUBLIC_STATS_ENABLED=1 রাখুন)',
+      wrappedCopyFallback: 'এই মার্কডাউনটি কপি করুন: ',
+      wrappedNoData: 'মাসিক AI র‍্যাপড কার্ড দেখতে ইউজেজ ডেটা সিঙ্ক করুন।',
       resetTimeline: 'আগামী ২৪ ঘণ্টার রিসেট টাইমলাইন',
       weeklyChart: '৭ দিনের ব্যবহার ও খরচ',
       chartCost: 'খরচ',
@@ -2052,6 +2240,7 @@ const DASHBOARD_CLIENT_JS = `(function () {
     alerts: [],
     alertsUnsupported: false,
     rotationHours: 12,
+    clockWorkday: '10-24',
     remoteBusy: false,
     isRefreshing: false,
     lastSuccessAt: 0,
@@ -2100,6 +2289,16 @@ const DASHBOARD_CLIENT_JS = `(function () {
     rotation12Btn: document.getElementById('rotation-12-btn'),
     rotation24Btn: document.getElementById('rotation-24-btn'),
     rotationBody: document.getElementById('rotation-body'),
+    clockTitle: document.getElementById('clock-title'),
+    clockBadge: document.getElementById('clock-badge'),
+    clockWorkdaySelect: document.getElementById('clock-workday-select'),
+    clockBody: document.getElementById('clock-body'),
+    wrappedTitle: document.getElementById('wrapped-title'),
+    wrappedArchetype: document.getElementById('wrapped-archetype'),
+    wrappedBody: document.getElementById('wrapped-body'),
+    wrappedDownloadBtn: document.getElementById('wrapped-download-btn'),
+    wrappedCopyBtn: document.getElementById('wrapped-copy-readme-btn'),
+    wrappedStatus: document.getElementById('wrapped-status'),
     timelineTitle: document.getElementById('timeline-title'),
     timelineCount: document.getElementById('timeline-count'),
     timelineList: document.getElementById('timeline-list'),
@@ -2138,6 +2337,10 @@ const DASHBOARD_CLIENT_JS = `(function () {
     if (el.kpiResetLabel) el.kpiResetLabel.textContent = tr('kpiReset');
     if (el.quotasTitle) el.quotasTitle.textContent = tr('liveQuotas');
     if (el.rotationTitle) el.rotationTitle.textContent = tr('rotationTitle');
+    if (el.clockTitle) el.clockTitle.textContent = tr('clockTitle');
+    if (el.wrappedTitle) el.wrappedTitle.textContent = tr('wrappedTitle');
+    if (el.wrappedDownloadBtn) el.wrappedDownloadBtn.textContent = tr('wrappedDownloadSvg');
+    if (el.wrappedCopyBtn) el.wrappedCopyBtn.textContent = tr('wrappedCopyReadme');
     if (el.timelineTitle) el.timelineTitle.textContent = tr('resetTimeline');
     if (el.weeklyTitle) el.weeklyTitle.textContent = tr('weeklyChart');
     if (el.chartCostBtn) el.chartCostBtn.textContent = tr('chartCost');
@@ -2880,6 +3083,387 @@ const DASHBOARD_CLIENT_JS = `(function () {
     el.rotationBody.replaceChildren(frag);
   }
 
+  function formatHourAmPm(hour24) {
+    const normalized = ((Number(hour24) % 24) + 24) % 24;
+    const totalMinutes = Math.round(normalized * 60);
+    const h24 = Math.floor(totalMinutes / 60) % 24;
+    const mins = totalMinutes % 60;
+    const suffix = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = (h24 % 12) || 12;
+    return h12 + ':' + String(mins).padStart(2, '0') + ' ' + suffix;
+  }
+
+  function parseWorkdayPreset(preset) {
+    const parts = String(preset || '10-24').split('-');
+    const start = finiteNum(parts[0]);
+    const end = finiteNum(parts[1]);
+    const s = start !== null ? clamp(start, 0, 24) : 10;
+    let e = end !== null ? clamp(end, 0, 24) : 24;
+    if (e === s) e = ((s + 12) % 24) || 24;
+    const duration = e > s ? (e - s) : ((24 - s) + e);
+    return { startHour: s, endHour: e, durationHours: clamp(duration, 2, 24) };
+  }
+
+  function renderClockOptimizer(stats, nowMs) {
+    if (!el.clockBody || !RotationPlanner) return;
+    if (el.clockWorkdaySelect && el.clockWorkdaySelect.value !== state.clockWorkday) {
+      el.clockWorkdaySelect.value = state.clockWorkday;
+    }
+    const tz = state.notifDoc && state.notifDoc.config && state.notifDoc.config.timeZone
+      ? String(state.notifDoc.config.timeZone)
+      : '';
+    const accounts = typeof RotationPlanner.extractAccounts === 'function'
+      ? RotationPlanner.extractAccounts(stats && stats.limits, nowMs)
+      : [];
+    if (!accounts || accounts.length === 0) {
+      if (el.clockBadge) {
+        el.clockBadge.className = 'rot-status-pill tnum';
+        el.clockBadge.textContent = '';
+      }
+      el.clockBody.replaceChildren(node('div', 'empty-state', tr('clockEmpty')));
+      return;
+    }
+
+    const workday = parseWorkdayPreset(state.clockWorkday);
+    const windowHours = 5;
+    const prePrimeHours = 2;
+    const n = accounts.length;
+    const naiveTotalCycles = Math.max(1, Math.ceil(workday.durationHours / windowHours)) * n;
+    let optimalTotalCycles = 0;
+    const rows = [];
+
+    for (let i = 0; i < n; i += 1) {
+      const acct = accounts[i];
+      const acctWinHours = Math.max(1, Math.round(((acct.cycleMs || (windowHours * 3600000)) / 3600000)));
+      const offsetFromStart = i === 0
+        ? -Math.min(prePrimeHours, Math.max(1, acctWinHours - 2))
+        : Math.round(((i * acctWinHours) / n) * 2) / 2;
+      const primeHour = (((workday.startHour + offsetFromStart) % 24) + 24) % 24;
+      let cycles = 0;
+      let cursor = offsetFromStart;
+      while (cursor < workday.durationHours) {
+        const winEnd = cursor + acctWinHours;
+        const activeStart = Math.max(0, cursor);
+        const activeEnd = Math.min(workday.durationHours, winEnd);
+        if (activeEnd - activeStart >= 0.5) cycles += 1;
+        cursor = winEnd;
+      }
+      optimalTotalCycles += cycles;
+
+      const primeLabel = formatHourAmPm(primeHour);
+      const firstResetLabel = formatHourAmPm(primeHour + acctWinHours);
+      const hasActiveClock = acct.nextResetMs !== null && acct.nextResetMs > nowMs;
+      let actionText;
+      if (hasActiveClock) {
+        actionText = tr('clockRunning') + RotationPlanner.formatClockTime(acct.nextResetMs, tz) + ' (' + Math.round(acct.initialRemainingPct) + '% left)';
+      } else if (i === 0) {
+        actionText = tr('clockReadyPrime') + primeLabel + tr('clockReadyPrimeEnd');
+      } else {
+        actionText = tr('clockHoldFresh') + primeLabel + ' (+' + offsetFromStart + 'h)';
+      }
+
+      rows.push({
+        shortLabel: acct.shortLabel,
+        accountDisplay: acct.accountDisplay,
+        color: acct.color,
+        primeLabel: primeLabel,
+        firstResetLabel: firstResetLabel,
+        actionText: actionText
+      });
+    }
+
+    const staggerBonus = n >= 2 ? 0.15 : 0;
+    const rawGain = naiveTotalCycles > 0 ? (optimalTotalCycles / naiveTotalCycles) : 1;
+    const multiplier = Math.round(Math.max(1, rawGain + staggerBonus) * 100) / 100;
+    const extraCycles = Math.max(0, optimalTotalCycles - naiveTotalCycles);
+    const cadenceHours = Math.round((windowHours / Math.max(1, n)) * 10) / 10;
+
+    if (el.clockBadge) {
+      el.clockBadge.className = 'rot-status-pill ok tnum';
+      el.clockBadge.textContent = multiplier.toFixed(2) + '× · ' + optimalTotalCycles + ' ' + tr('clockCycles');
+    }
+
+    const frag = document.createDocumentFragment();
+    const summaryText = extraCycles > 0
+      ? tr('clockStaggerPrefix') + cadenceHours + 'h · +' + extraCycles + tr('clockExtraSuffix')
+      : tr('clockStaggerPrefix') + cadenceHours + 'h · ' + tr('clockHoldZeroGap');
+    frag.appendChild(node('div', 'clock-summary tnum', summaryText));
+
+    for (let i = 0; i < rows.length; i += 1) {
+      const r = rows[i];
+      const rowEl = node('div', 'clock-row');
+      const top = node('div', 'clock-row-top');
+      const acctWrap = node('span', 'clock-acct');
+      const dot = node('span', 'rot-dot');
+      dot.style.background = r.color;
+      acctWrap.appendChild(dot);
+      acctWrap.appendChild(node('span', '', r.shortLabel));
+      if (r.accountDisplay && r.accountDisplay !== 'Default') {
+        acctWrap.appendChild(node('span', 'clock-acct-sub', r.accountDisplay));
+      }
+      top.appendChild(acctWrap);
+      top.appendChild(node('span', 'clock-times tnum', tr('clockPrime') + ' ' + r.primeLabel + ' → ' + r.firstResetLabel));
+      rowEl.appendChild(top);
+      rowEl.appendChild(node('div', 'clock-action tnum', r.actionText));
+      frag.appendChild(rowEl);
+    }
+    el.clockBody.replaceChildren(frag);
+  }
+
+  function escapeXml(value) {
+    return String(value === null || value === undefined ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function truncateStr(value, maxLen) {
+    const s = String(value || '').trim();
+    if (s.length <= maxLen) return s;
+    return s.slice(0, Math.max(1, maxLen - 1)) + '…';
+  }
+
+  function extractWrappedMetrics(stats, history) {
+    const month = (stats && stats.periods && stats.periods.month) || {};
+    const today = (stats && stats.periods && stats.periods.today) || {};
+    const allTime = (stats && stats.periods && stats.periods.allTime) || {};
+    const primary = (finiteNum(month.totalTokens) || 0) > 0
+      ? month
+      : ((finiteNum(allTime.totalTokens) || 0) > 0 ? allTime : today);
+
+    const totalTokens = finiteNum(primary.totalTokens) || 0;
+    const costUsd = finiteNum(primary.costUsd) || 0;
+    const todayTokens = finiteNum(today.totalTokens) || 0;
+    const todayCost = finiteNum(today.costUsd) || 0;
+    const cacheRead = finiteNum(primary.cacheRead) || finiteNum(primary.cachedTokens) || finiteNum(primary.cacheReadTokens) || 0;
+    const inputTotal = (finiteNum(primary.input) || finiteNum(primary.inputTokens) || 0) + cacheRead;
+    const cacheHitPct = inputTotal > 0 ? Math.min(99, Math.round((cacheRead / inputTotal) * 100)) : 0;
+    const cacheSavedUsd = cacheRead > 0 ? Math.round((cacheRead / 1000000) * 2.2 * 100) / 100 : 0;
+
+    let topModel = 'Multi-Model';
+    if (Array.isArray(primary.byModel) && primary.byModel.length > 0) {
+      const sortedM = primary.byModel.slice().sort(function (a, b) {
+        return (finiteNum(b && b.totalTokens) || 0) - (finiteNum(a && a.totalTokens) || 0);
+      });
+      if (sortedM[0] && (sortedM[0].model || sortedM[0].name)) {
+        topModel = truncateStr(sortedM[0].model || sortedM[0].name, 22);
+      }
+    } else {
+      const mEntries = sortedEntries(primary.models || today.models, primary.modelCosts || today.modelCosts, 1);
+      if (mEntries.length > 0) topModel = truncateStr(mEntries[0].name, 22);
+    }
+
+    let topTool = 'AI Agents';
+    let clientCount = 0;
+    if (Array.isArray(primary.byClient) && primary.byClient.length > 0) {
+      const activeC = primary.byClient.filter(function (c) { return c && (finiteNum(c.totalTokens) || 0) > 0; });
+      clientCount = activeC.length;
+      activeC.sort(function (a, b) { return (finiteNum(b.totalTokens) || 0) - (finiteNum(a.totalTokens) || 0); });
+      if (activeC[0] && activeC[0].client) topTool = truncateStr(providerTitle(activeC[0].client), 18);
+    } else {
+      const cEntries = sortedEntries(primary.clients || today.clients, primary.clientCosts || today.clientCosts, 6);
+      clientCount = cEntries.length;
+      if (cEntries.length > 0) topTool = truncateStr(providerTitle(cEntries[0].name), 18);
+    }
+
+    const daily = Array.isArray(history && history.daily) ? history.daily : [];
+    const seenDates = {};
+    const activeDates = [];
+    let peakDayTokens = todayTokens;
+    for (let i = 0; i < daily.length; i += 1) {
+      const d = daily[i];
+      const dTok = finiteNum(d && (d.tokens !== undefined ? d.tokens : d.totalTokens)) || 0;
+      if (dTok > peakDayTokens) peakDayTokens = dTok;
+      const dStr = d && d.date ? String(d.date).slice(0, 10) : '';
+      if (dTok > 0 && dStr && !seenDates[dStr]) {
+        seenDates[dStr] = true;
+        activeDates.push(dStr);
+      }
+    }
+    activeDates.sort();
+    let streakDays = finiteNum(history && history.summary && history.summary.currentStreak) || 0;
+    if (!streakDays && activeDates.length > 0) {
+      streakDays = 1;
+      for (let i = activeDates.length - 1; i > 0; i -= 1) {
+        const curr = Date.parse(activeDates[i] + 'T00:00:00Z');
+        const prev = Date.parse(activeDates[i - 1] + 'T00:00:00Z');
+        if (Number.isFinite(curr) && Number.isFinite(prev) && Math.round((curr - prev) / 86400000) === 1) {
+          streakDays += 1;
+        } else {
+          break;
+        }
+      }
+    }
+    if (!streakDays && todayTokens > 0) streakDays = 1;
+
+    let archetype = 'Steady Builder';
+    if (cacheHitPct >= 70) archetype = 'Cache Grandmaster';
+    else if (totalTokens >= 100000000) archetype = 'Token Titan';
+    else if (streakDays >= 14) archetype = 'Relentless Shipper';
+    else if (clientCount >= 3) archetype = 'Multi-Agent Conductor';
+
+    return {
+      totalTokens: totalTokens,
+      costUsd: costUsd,
+      todayTokens: todayTokens,
+      todayCost: todayCost,
+      cacheHitPct: cacheHitPct,
+      cacheSavedUsd: cacheSavedUsd,
+      topModel: topModel,
+      topTool: topTool,
+      peakDayTokens: peakDayTokens,
+      streakDays: streakDays,
+      archetype: archetype
+    };
+  }
+
+  function buildWrappedSvg(m) {
+    const now = new Date();
+    let monthLabel = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+    try {
+      monthLabel = now.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+    } catch (_err) {}
+    return [
+      '<svg xmlns="http://www.w3.org/2000/svg" width="540" height="300" viewBox="0 0 540 300" role="img" aria-label="QuotaPulse AI Coding Wrapped">',
+      '<title>' + escapeXml('QuotaPulse Wrapped · ' + monthLabel) + '</title>',
+      '<defs><linearGradient id="qpGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#e07a5f" stop-opacity="0.22"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0.06"/></linearGradient></defs>',
+      '<rect x="0.5" y="0.5" width="539" height="299" rx="16" fill="#0c0d10" stroke="#252831"/>',
+      '<rect x="1" y="1" width="538" height="92" rx="15" fill="url(#qpGrad)"/>',
+      '<g font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif">',
+      '<text x="28" y="34" fill="#e07a5f" font-size="11" font-weight="700" letter-spacing="1.2">QUOTAPULSE · AI CODING WRAPPED</text>',
+      '<text x="28" y="64" fill="#f3f4f6" font-size="24" font-weight="800">' + escapeXml(monthLabel) + '</text>',
+      '<rect x="358" y="34" width="154" height="28" rx="14" fill="#14161b" stroke="#e07a5f"/>',
+      '<text x="435" y="52" fill="#e07a5f" font-size="11.5" font-weight="700" text-anchor="middle">' + escapeXml(m.archetype) + '</text>',
+      '<rect x="28" y="110" width="234" height="72" rx="10" fill="#14161b" stroke="#252831"/>',
+      '<text x="44" y="132" fill="#9ca3af" font-size="10.5" font-weight="600">TOTAL TOKENS SHIPPED</text>',
+      '<text x="44" y="164" fill="#f3f4f6" font-size="26" font-weight="800">' + escapeXml(formatCompactTokens(m.totalTokens)) + '</text>',
+      '<rect x="278" y="110" width="234" height="72" rx="10" fill="#14161b" stroke="#252831"/>',
+      '<text x="294" y="132" fill="#9ca3af" font-size="10.5" font-weight="600">API VALUE · CACHE SAVED</text>',
+      '<text x="294" y="164" fill="#34d399" font-size="24" font-weight="800">' + escapeXml(formatUsd(m.costUsd)) + '</text>',
+      '<text x="498" y="162" fill="#9ca3af" font-size="11.5" text-anchor="end">' + escapeXml('+' + formatUsd(m.cacheSavedUsd) + ' saved') + '</text>',
+      '<rect x="28" y="196" width="234" height="66" rx="10" fill="#14161b" stroke="#252831"/>',
+      '<text x="44" y="217" fill="#9ca3af" font-size="10.5" font-weight="600">TOP MODEL &amp; TOOL</text>',
+      '<text x="44" y="244" fill="#f3f4f6" font-size="15" font-weight="700">' + escapeXml(m.topModel) + '</text>',
+      '<text x="248" y="244" fill="#9ca3af" font-size="11" text-anchor="end">' + escapeXml(m.topTool) + '</text>',
+      '<rect x="278" y="196" width="234" height="66" rx="10" fill="#14161b" stroke="#252831"/>',
+      '<text x="294" y="217" fill="#9ca3af" font-size="10.5" font-weight="600">STREAK · PEAK DAY</text>',
+      '<text x="294" y="244" fill="#e07a5f" font-size="16" font-weight="700">' + escapeXml(m.streakDays + ' days') + '</text>',
+      '<text x="498" y="244" fill="#9ca3af" font-size="11.5" text-anchor="end">' + escapeXml('Peak ' + formatCompactTokens(m.peakDayTokens)) + '</text>',
+      '<text x="28" y="285" fill="#9ca3af" font-size="10.5">Privacy-first · Zero prompts or credentials · github.com/Sushmoy-Nandi/QuotaPulse</text>',
+      '</g>',
+      '</svg>'
+    ].join('');
+  }
+
+  function setWrappedStatus(message, isError) {
+    if (!el.wrappedStatus) return;
+    el.wrappedStatus.textContent = message || '';
+    el.wrappedStatus.className = 'remote-status' + (isError ? ' error' : '') + (message ? '' : ' hidden');
+  }
+
+  function renderWrappedCard(stats, history) {
+    if (!el.wrappedBody) return;
+    const m = extractWrappedMetrics(stats, history);
+    if (el.wrappedArchetype) {
+      el.wrappedArchetype.className = 'rot-status-pill ok';
+      el.wrappedArchetype.textContent = m.totalTokens > 0 ? m.archetype : '';
+    }
+    if (m.totalTokens <= 0 && m.todayTokens <= 0) {
+      el.wrappedBody.replaceChildren(node('div', 'empty-state', tr('wrappedNoData')));
+      return;
+    }
+
+    const grid = node('div', 'wrapped-grid');
+    function makeTile(label, val, valClass, sub) {
+      const tile = node('div', 'wrapped-tile');
+      tile.appendChild(node('div', 'wrapped-label', label));
+      tile.appendChild(node('div', 'wrapped-val tnum' + (valClass ? ' ' + valClass : ''), val));
+      tile.appendChild(node('div', 'wrapped-sub tnum', sub));
+      return tile;
+    }
+
+    grid.appendChild(makeTile(
+      tr('wrappedTokens'),
+      formatCompactTokens(m.totalTokens),
+      '',
+      tr('kpiToday') + ': ' + formatCompactTokens(m.todayTokens)
+    ));
+    const valueSub = m.cacheHitPct > 0
+      ? m.cacheHitPct + tr('wrappedCacheHit') + ' · +' + formatUsd(m.cacheSavedUsd) + tr('wrappedSaved')
+      : tr('kpiToday') + ': ' + formatUsd(m.todayCost);
+    grid.appendChild(makeTile(
+      tr('wrappedValue'),
+      formatUsd(m.costUsd),
+      'green',
+      valueSub
+    ));
+    grid.appendChild(makeTile(
+      tr('wrappedTopModel'),
+      m.topModel,
+      'sm',
+      m.topTool
+    ));
+    grid.appendChild(makeTile(
+      tr('wrappedStreak'),
+      m.streakDays + ' ' + tr('wrappedDays'),
+      'accent',
+      tr('wrappedPeak') + formatCompactTokens(m.peakDayTokens)
+    ));
+
+    el.wrappedBody.replaceChildren(grid);
+  }
+
+  function downloadWrappedSvg() {
+    if (!state.stats) return;
+    const m = extractWrappedMetrics(state.stats, state.history);
+    const svg = buildWrappedSvg(m);
+    const now = new Date();
+    const filename = 'quotapulse-wrapped-' + now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '.svg';
+    try {
+      const BlobCtor = typeof window.Blob === 'function' ? window.Blob : (typeof Blob === 'function' ? Blob : null);
+      const UrlApi = window.URL || (typeof URL !== 'undefined' ? URL : null);
+      if (BlobCtor && UrlApi && typeof UrlApi.createObjectURL === 'function') {
+        const blob = new BlobCtor([svg], { type: 'image/svg+xml;charset=utf-8' });
+        const url = UrlApi.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        if (document.body && typeof document.body.appendChild === 'function') {
+          document.body.appendChild(link);
+        }
+        if (typeof link.click === 'function') link.click();
+        if (link.parentNode && typeof link.parentNode.removeChild === 'function') {
+          link.parentNode.removeChild(link);
+        }
+        if (typeof UrlApi.revokeObjectURL === 'function') {
+          UrlApi.revokeObjectURL(url);
+        }
+        setWrappedStatus(tr('wrappedDownloaded'), false);
+        return;
+      }
+    } catch (_err) {}
+    setWrappedStatus(filename, false);
+  }
+
+  function copyReadmeMarkdown() {
+    const origin = window.location && window.location.origin && window.location.origin !== 'null'
+      ? String(window.location.origin).replace(/\\/+$/, '')
+      : 'https://your-hub.workers.dev';
+    const md = '![QuotaPulse](' + origin + '/card.svg?theme=dark)';
+    const nav = window.navigator;
+    if (nav && nav.clipboard && typeof nav.clipboard.writeText === 'function') {
+      void nav.clipboard.writeText(md).then(function () {
+        setWrappedStatus(tr('wrappedCopied'), false);
+      }).catch(function () {
+        setWrappedStatus(tr('wrappedCopyFallback') + md, false);
+      });
+      return;
+    }
+    setWrappedStatus(tr('wrappedCopyFallback') + md, false);
+  }
+
   function renderTimeline(stats, nowMs) {
     if (!el.timelineList) return;
     const providers = Array.isArray(stats && stats.limits && stats.limits.providers)
@@ -3314,6 +3898,8 @@ const DASHBOARD_CLIENT_JS = `(function () {
     renderKpis(stats, nowMs);
     renderQuotas(stats, nowMs);
     renderRotation(stats, nowMs);
+    renderClockOptimizer(stats, nowMs);
+    renderWrappedCard(stats, state.history);
     renderTimeline(stats, nowMs);
     renderWeeklyChart(state.history);
     renderRemoteControls(stats, nowMs);
@@ -3333,6 +3919,9 @@ const DASHBOARD_CLIENT_JS = `(function () {
     state.alerts = [];
     state.lastSuccessAt = 0;
     el.quotasGrid.replaceChildren();
+    if (el.rotationBody) el.rotationBody.replaceChildren();
+    if (el.clockBody) el.clockBody.replaceChildren();
+    if (el.wrappedBody) el.wrappedBody.replaceChildren();
     if (el.timelineList) el.timelineList.replaceChildren();
     if (el.weeklyChart) el.weeklyChart.replaceChildren();
     if (el.remoteMuteChips) el.remoteMuteChips.replaceChildren();
@@ -3574,6 +4163,25 @@ const DASHBOARD_CLIENT_JS = `(function () {
     });
   }
 
+  if (el.clockWorkdaySelect) {
+    el.clockWorkdaySelect.addEventListener('change', function () {
+      state.clockWorkday = String(el.clockWorkdaySelect.value || '10-24');
+      if (state.stats) renderClockOptimizer(state.stats, Date.now());
+    });
+  }
+
+  if (el.wrappedDownloadBtn) {
+    el.wrappedDownloadBtn.addEventListener('click', function () {
+      downloadWrappedSvg();
+    });
+  }
+
+  if (el.wrappedCopyBtn) {
+    el.wrappedCopyBtn.addEventListener('click', function () {
+      copyReadmeMarkdown();
+    });
+  }
+
   if (el.chartCostBtn) {
     el.chartCostBtn.addEventListener('click', function () {
       state.chartMetric = 'cost';
@@ -3790,6 +4398,38 @@ function renderMobileDashboardHtml({
           </div>
         </div>
         <div id="rotation-body" class="card"></div>
+      </section>
+
+      <section class="split-grid" aria-label="Clock Optimizer and AI Wrapped">
+        <div class="section">
+          <div class="section-head">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h2 id="clock-title" class="section-title">5-Hour Clock Optimizer</h2>
+              <span id="clock-badge" class="rot-status-pill tnum"></span>
+            </div>
+            <select id="clock-workday-select" class="clock-select" aria-label="Workday hours">
+              <option value="10-24" selected>10 AM – 12 AM</option>
+              <option value="8-22">8 AM – 10 PM</option>
+              <option value="10-2">10 AM – 2 AM</option>
+              <option value="9-21">9 AM – 9 PM</option>
+            </select>
+          </div>
+          <div id="clock-body" class="card"></div>
+        </div>
+        <div class="section">
+          <div class="section-head">
+            <h2 id="wrapped-title" class="section-title">AI Coding Wrapped &amp; README</h2>
+            <span id="wrapped-archetype" class="rot-status-pill"></span>
+          </div>
+          <div class="card">
+            <div id="wrapped-body"></div>
+            <div class="wrapped-actions">
+              <button id="wrapped-download-btn" class="action-chip active" type="button">Download Wrapped SVG</button>
+              <button id="wrapped-copy-readme-btn" class="action-chip" type="button">Copy README Card</button>
+            </div>
+            <div id="wrapped-status" class="remote-status hidden" role="status" aria-live="polite"></div>
+          </div>
+        </div>
       </section>
 
       <section class="split-grid" aria-label="Timeline and 7-Day Usage">

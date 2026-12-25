@@ -511,3 +511,127 @@ test('client script connects directly when /api/health reports secretRequired=fa
   assert.ok(statsReq);
   assert.equal(statsReq.headers.Authorization, undefined);
 });
+
+test('client script renders 5-Hour Clock Optimizer and Monthly AI Wrapped with SVG export and README copy', async () => {
+  const html = renderMobileDashboardHtml();
+  assert.ok(html.includes('id="clock-workday-select"'));
+  assert.ok(html.includes('id="clock-body"'));
+  assert.ok(html.includes('id="wrapped-body"'));
+  assert.ok(html.includes('id="wrapped-download-btn"'));
+  assert.ok(html.includes('id="wrapped-copy-readme-btn"'));
+
+  const scriptBody = extractInlineScript(html);
+  const futureResetIso = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
+  const sampleStats = {
+    deviceCount: 1,
+    periods: {
+      today: { totalTokens: 2_500_000, costUsd: 6.2, models: { 'claude-opus-4': 2_500_000 }, clients: { antigravity: 2_500_000 } },
+      month: {
+        totalTokens: 120_000_000,
+        costUsd: 240.5,
+        input: 30_000_000,
+        cacheRead: 90_000_000,
+        models: { 'gemini-3-pro': 80_000_000, 'claude-opus-4': 40_000_000 },
+        clients: { antigravity: 95_000_000, codex: 25_000_000 }
+      }
+    },
+    devices: [],
+    limits: {
+      providers: [
+        {
+          provider: 'antigravity',
+          status: 'ok',
+          accountEmail: 'acct1@example.com',
+          windows: [{ kind: 'session', label: 'Gemini 5-hour', usedPercent: 20, remainingPercent: 80, resetsAt: futureResetIso }]
+        },
+        {
+          provider: 'codex',
+          status: 'ok',
+          accountEmail: 'acct2@example.com',
+          windows: [{ kind: 'session', label: '5-Hour', usedPercent: 0, remainingPercent: 100, resetsAt: null }]
+        }
+      ]
+    }
+  };
+  const sampleHistory = {
+    daily: [
+      { date: '2026-12-23', tokens: 4_000_000, cost: 8.5 },
+      { date: '2026-12-24', tokens: 9_500_000, cost: 19.2 },
+      { date: '2026-12-25', tokens: 2_500_000, cost: 6.2 }
+    ]
+  };
+
+  const fetchImpl = async (url) => {
+    if (url === '/api/health') return { ok: true, status: 200, async json() { return { ok: true, secretRequired: false }; } };
+    if (url === '/api/stats') return { ok: true, status: 200, async json() { return sampleStats; } };
+    if (url === '/api/history') return { ok: true, status: 200, async json() { return sampleHistory; } };
+    if (url === '/api/notifications/history') return { ok: true, status: 200, async json() { return { ok: true, items: [] }; } };
+    return { ok: false, status: 404, async json() { return {}; } };
+  };
+
+  const { sandbox, elements } = createMockBrowser({ fetchImpl });
+  const extraIds = [
+    'lang-toggle-btn', 'clock-title', 'clock-badge', 'clock-workday-select', 'clock-body',
+    'wrapped-title', 'wrapped-archetype', 'wrapped-body', 'wrapped-download-btn',
+    'wrapped-copy-readme-btn', 'wrapped-status'
+  ];
+  for (const id of extraIds) {
+    elements.set(id, createMockElement(id === 'clock-workday-select' ? 'select' : 'div', id));
+  }
+  elements.get('clock-workday-select').value = '10-24';
+
+  const copiedTexts = [];
+  const createdBlobs = [];
+  sandbox.window.location = { origin: 'https://quotapulse-hub.example.workers.dev' };
+  sandbox.window.navigator = {
+    clipboard: {
+      async writeText(text) { copiedTexts.push(text); }
+    }
+  };
+  sandbox.window.Blob = function MockBlob(parts, opts) {
+    createdBlobs.push({ content: parts.join(''), type: opts && opts.type });
+  };
+  sandbox.window.URL = {
+    createObjectURL() { return 'blob:wrapped'; },
+    revokeObjectURL() {}
+  };
+
+  vm.runInNewContext(scriptBody, sandbox);
+  await flushMicrotasks();
+  await flushMicrotasks();
+
+  // Clock Optimizer populated with multiplier badge & schedule rows
+  assert.match(elements.get('clock-badge').textContent, /\d\.\d\d× · \d+ cycles/);
+  const clockRows = collectNodes(elements.get('clock-body'), (n) => n.classList.contains('clock-row'));
+  assert.equal(clockRows.length, 2);
+  assert.match(elements.get('clock-body').textContent, /Prime 8:00 AM/);
+
+  // Changing workday preset recalculates prime time (8 AM start -> 6:00 AM pre-prime)
+  elements.get('clock-workday-select').value = '8-22';
+  elements.get('clock-workday-select').dispatchEvent('change');
+  assert.match(elements.get('clock-body').textContent, /Prime 6:00 AM/);
+
+  // Wrapped Card renders archetype, 4 tiles, SVG export, and README copy
+  assert.equal(elements.get('wrapped-archetype').textContent, 'Cache Grandmaster');
+  const wrappedTiles = collectNodes(elements.get('wrapped-body'), (n) => n.classList.contains('wrapped-tile'));
+  assert.equal(wrappedTiles.length, 4);
+  assert.match(elements.get('wrapped-body').textContent, /120M/);
+  assert.match(elements.get('wrapped-body').textContent, /gemini-3-pro/);
+
+  elements.get('wrapped-download-btn').dispatchEvent('click');
+  assert.equal(createdBlobs.length, 1);
+  assert.equal(createdBlobs[0].type, 'image/svg+xml;charset=utf-8');
+  assert.ok(createdBlobs[0].content.includes('QUOTAPULSE · AI CODING WRAPPED'));
+  assert.ok(createdBlobs[0].content.includes('Cache Grandmaster'));
+  assert.doesNotMatch(createdBlobs[0].content, /acct1@example\.com|acct2@example\.com/);
+
+  elements.get('wrapped-copy-readme-btn').dispatchEvent('click');
+  await flushMicrotasks();
+  assert.equal(copiedTexts.length, 1);
+  assert.equal(copiedTexts[0], '![QuotaPulse](https://quotapulse-hub.example.workers.dev/card.svg?theme=dark)');
+
+  // Bangla toggle translates both new card titles
+  elements.get('lang-toggle-btn').dispatchEvent('click');
+  assert.equal(elements.get('clock-title').textContent, '৫ ঘণ্টার ক্লক অপ্টিমাইজার');
+  assert.equal(elements.get('wrapped-title').textContent, 'AI কোডিং র‍্যাপড ও README কার্ড');
+});
