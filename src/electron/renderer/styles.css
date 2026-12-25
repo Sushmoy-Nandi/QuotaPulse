@@ -5580,6 +5580,26 @@ html.is-windows .limit-live-badge {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.view-switcher-menu-divider {
+  height: 1px;
+  margin: 3px 6px;
+  background: var(--line);
+}
+.view-switcher-menu-item.view-switcher-menu-action {
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  color: var(--text);
+}
+.view-switcher-menu-ext {
+  font-size: 10px;
+  line-height: 1;
+  color: var(--muted);
+  opacity: 0.75;
+}
+.view-switcher-menu-item.view-switcher-menu-action:hover .view-switcher-menu-ext,
+.view-switcher-menu-item.view-switcher-menu-action:focus-visible .view-switcher-menu-ext {
+  color: var(--accent);
+  opacity: 1;
+}
 /* On Liquid Glass the controls sit straight on the AppKit surface, so they read
    as lensed edges of that one sheet rather than slabs stacked on it: capsule
    shapes and a specular top edge. The highlight stays white on light themes
@@ -5661,6 +5681,7 @@ html.native-liquid-glass .view-switcher-menu-item { border-radius: 9px; }
 .row-icon-project { -webkit-mask-image: url("icons/views/project-row.svg"); mask-image: url("icons/views/project-row.svg"); }
 .view-icon-limits { -webkit-mask-image: url("icons/views/limits.svg"); mask-image: url("icons/views/limits.svg"); }
 .view-icon-trends { -webkit-mask-image: url("icons/views/trends.svg"); mask-image: url("icons/views/trends.svg"); }
+.view-icon-dashboard { -webkit-mask-image: url("icons/views/dashboard.svg"); mask-image: url("icons/views/dashboard.svg"); }
 .mode-button { width: auto; max-width: 52%; min-width: 0; height: 30px; padding: 0 12px; overflow: hidden; color: var(--muted); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .mode-button:hover { border-color: rgba(var(--accent-rgb), 0.52); color: var(--text); }
 .error { color: var(--red); }

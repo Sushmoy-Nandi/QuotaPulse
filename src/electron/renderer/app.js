@@ -257,7 +257,8 @@ const VIEW_ICON_CLASSES = {
   project: 'view-icon-project',
   session: 'view-icon-session',
   limits: 'view-icon-limits',
-  trends: 'view-icon-trends'
+  trends: 'view-icon-trends',
+  dashboard: 'view-icon-dashboard'
 };
 const SERVICE_STATUS_PLACEHOLDERS = [
   { id: 'claude', label: 'Claude', pageUrl: 'https://status.claude.com' },
@@ -5753,6 +5754,37 @@ function renderViewSwitcher({ focusMenu = false, focusDisclosure = false } = {})
       else renderBreakdownChange(id);
     });
     menu.append(item);
+  }
+  if (typeof window.tokenMonitor?.openDashboard === 'function') {
+    const divider = document.createElement('div');
+    divider.className = 'view-switcher-menu-divider';
+    divider.setAttribute('role', 'separator');
+    menu.append(divider);
+
+    const dashItem = document.createElement('button');
+    dashItem.type = 'button';
+    dashItem.className = 'view-switcher-menu-item view-switcher-menu-action';
+    dashItem.dataset.action = 'open-dashboard';
+    dashItem.setAttribute('role', 'menuitem');
+    dashItem.title = t('trends.open');
+    dashItem.setAttribute('aria-label', t('trends.open'));
+    dashItem.tabIndex = -1;
+    dashItem.append(viewSwitcherIcon('dashboard'));
+    const dashLabel = document.createElement('span');
+    dashLabel.className = 'view-switcher-menu-label';
+    dashLabel.textContent = t('views.dashboard');
+    dashItem.append(dashLabel);
+    const dashExt = document.createElement('span');
+    dashExt.className = 'view-switcher-menu-ext';
+    dashExt.setAttribute('aria-hidden', 'true');
+    dashExt.textContent = '↗';
+    dashItem.append(dashExt);
+    dashItem.addEventListener('click', () => {
+      state.viewSwitcherOpen = false;
+      updateViewSwitcherOpenState();
+      window.tokenMonitor.openDashboard();
+    });
+    menu.append(dashItem);
   }
   menu.addEventListener('keydown', (event) => {
     const items = Array.from(menu.querySelectorAll('.view-switcher-menu-item'));

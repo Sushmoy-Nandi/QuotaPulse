@@ -314,6 +314,9 @@ test('view switcher preserves click-to-cycle and direct selection without crowdi
   assert.match(cssRule(css, '.utility-actions .refresh-button'), /right:\s*calc\(100% \+ 6px\)/);
   assert.doesNotMatch(css, /@media \(max-width: 280px\)[\s\S]*\.view-switcher-current > \.view-switcher-icon/);
   assert.match(cssRule(css, '.view-switcher-icon'), /flex:\s*0 0 auto/);
+  assert.match(app, /dashItem\.dataset\.action = 'open-dashboard'/);
+  assert.match(app, /window\.tokenMonitor\.openDashboard\(\)/);
+  assert.match(css, /\.view-icon-dashboard\s*\{[^}]*dashboard\.svg/);
   assert.doesNotMatch(css, /\.view-dock/);
 });
 
