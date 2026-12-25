@@ -11,6 +11,13 @@ const {
   formatCompactTokens,
   formatUsdAmount
 } = require('./notifications/payload');
+const { LIMIT_PROVIDER_LABELS } = require('./limits/providers');
+
+function formatClientName(raw) {
+  const key = String(raw || '').trim().toLowerCase();
+  if (!key) return 'AI Agents';
+  return LIMIT_PROVIDER_LABELS[key] || (key.charAt(0).toUpperCase() + key.slice(1));
+}
 
 function escapeXml(value) {
   return String(value === null || value === undefined ? '' : value)
@@ -91,26 +98,60 @@ function extractCardMetrics(stats, history = null) {
   const todayTokens = Number(today.totalTokens || 0);
   const todayCost = Number(today.costUsd || 0);
 
-  const cacheRead = Number(primary.cacheRead || primary.cachedTokens || 0);
-  const inputTotal = Number(primary.input || 0) + cacheRead;
+  const cacheRead = Number(primary.cacheRead || primary.cachedTokens || primary.cacheReadTokens || 0);
+  const explicitInput = Number(primary.input || primary.inputTokens || 0);
+  const outputTokens = Number(primary.output || primary.outputTokens || 0);
+  const inputTotal = explicitInput > 0
+    ? (explicitInput + cacheRead)
+    : Math.max(cacheRead, Math.max(0, totalTokens - outputTokens));
   const cacheHitPct = inputTotal > 0 ? Math.min(99, Math.round((cacheRead / inputTotal) * 100)) : 0;
-  // Rough cache savings estimate (~$2.70/M saved vs full input on frontier models, capped conservatively)
+  // Rough cache savings estimate (~$2.20/M saved vs full input on frontier models)
   const cacheSavedUsd = cacheRead > 0 ? Math.round((cacheRead / 1_000_000) * 2.2 * 100) / 100 : 0;
 
-  const models = (Array.isArray(primary.byModel) ? primary.byModel : [])
-    .filter((m) => m && Number(m.totalTokens || 0) > 0)
-    .sort((a, b) => Number(b.totalTokens || 0) - Number(a.totalTokens || 0))
+  let rawModels;
+  if (Array.isArray(primary.byModel) && primary.byModel.length > 0) {
+    rawModels = primary.byModel.map((m) => ({
+      name: m?.model || m?.name || 'Model',
+      tokens: Number(m?.totalTokens || m?.tokens || 0)
+    }));
+  } else {
+    const modelMap = (primary.models && typeof primary.models === 'object' && Object.keys(primary.models).length > 0)
+      ? primary.models
+      : (today.models && typeof today.models === 'object' ? today.models : {});
+    rawModels = Object.entries(modelMap).map(([name, tokens]) => ({
+      name,
+      tokens: Number(tokens || 0)
+    }));
+  }
+  const models = rawModels
+    .filter((m) => m && m.tokens > 0)
+    .sort((a, b) => b.tokens - a.tokens)
     .slice(0, 3)
     .map((m) => ({
-      name: truncateText(m.model || m.name || 'Model', 24),
-      tokens: Number(m.totalTokens || 0),
-      pct: totalTokens > 0 ? Math.max(1, Math.round((Number(m.totalTokens || 0) / totalTokens) * 100)) : 0
+      name: truncateText(m.name, 24),
+      tokens: m.tokens,
+      pct: totalTokens > 0 ? Math.max(1, Math.round((m.tokens / totalTokens) * 100)) : 0
     }));
 
-  const clients = (Array.isArray(primary.byClient) ? primary.byClient : [])
-    .filter((c) => c && Number(c.totalTokens || 0) > 0)
-    .sort((a, b) => Number(b.totalTokens || 0) - Number(a.totalTokens || 0));
-  const topTool = clients[0]?.client ? truncateText(clients[0].client, 18) : 'AI Agents';
+  let rawClients;
+  if (Array.isArray(primary.byClient) && primary.byClient.length > 0) {
+    rawClients = primary.byClient.map((c) => ({
+      client: c?.client || c?.name || '',
+      tokens: Number(c?.totalTokens || c?.tokens || 0)
+    }));
+  } else {
+    const clientMap = (primary.clients && typeof primary.clients === 'object' && Object.keys(primary.clients).length > 0)
+      ? primary.clients
+      : (today.clients && typeof today.clients === 'object' ? today.clients : {});
+    rawClients = Object.entries(clientMap).map(([client, tokens]) => ({
+      client,
+      tokens: Number(tokens || 0)
+    }));
+  }
+  const clients = rawClients
+    .filter((c) => c && c.tokens > 0)
+    .sort((a, b) => b.tokens - a.tokens);
+  const topTool = clients[0]?.client ? truncateText(formatClientName(clients[0].client), 18) : 'AI Agents';
 
   const daily = Array.isArray(history?.daily) ? history.daily : [];
   const last7 = daily.slice(-7).map((d) => ({

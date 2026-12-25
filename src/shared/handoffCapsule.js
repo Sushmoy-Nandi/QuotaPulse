@@ -6,6 +6,7 @@
 
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
+const { LIMIT_PROVIDER_LABELS } = require('./limits/providers');
 const { findBestAccountPerProvider } = require('./notifications/advisors');
 
 const GIT_TIMEOUT_MS = 3500;
@@ -73,12 +74,50 @@ function parseStatusPorcelain(raw) {
   return files;
 }
 
+function providerDisplayLabel(providerId) {
+  const key = String(providerId || '').trim().toLowerCase();
+  return LIMIT_PROVIDER_LABELS[key] || (key ? key.charAt(0).toUpperCase() + key.slice(1) : 'Account');
+}
+
 function summarizeQuotaHandoff(limits) {
   const providers = Array.isArray(limits?.providers) ? limits.providers : [];
   const bestMap = findBestAccountPerProvider(limits || { providers: [] });
-  const bestList = Object.values(bestMap || {})
-    .filter((entry) => entry && typeof entry.remainingPercent === 'number')
-    .sort((a, b) => b.remainingPercent - a.remainingPercent);
+  const candidates = Object.entries(bestMap || {})
+    .filter(([, entry]) => entry && typeof entry.remainingPercent === 'number')
+    .map(([provider, entry]) => ({
+      ...entry,
+      provider,
+      providerLabel: providerDisplayLabel(provider)
+    }));
+
+  // Also include healthy single-account providers so switching from a drained
+  // multi-account provider can recommend a fresh single-account tool (e.g. Codex).
+  for (const row of providers) {
+    if (!row || row.status !== 'ok') continue;
+    const provider = String(row.provider || '').trim().toLowerCase();
+    if (!provider || Object.prototype.hasOwnProperty.call(bestMap || {}, provider)) continue;
+    const eligible = (Array.isArray(row.windows) ? row.windows : [])
+      .filter((w) => w && w.boundaryKind !== 'expiry' && w.metric !== 'credits')
+      .map((w) => {
+        const used = Number(w.usedPercent);
+        const rem = Number(w.remainingPercent);
+        if (Number.isFinite(rem)) return Math.max(0, Math.min(100, rem));
+        if (Number.isFinite(used)) return Math.max(0, Math.min(100, 100 - used));
+        return null;
+      })
+      .filter((v) => v !== null);
+    if (eligible.length === 0) continue;
+    const remainingPercent = Math.round(Math.min(...eligible) * 100) / 100;
+    candidates.push({
+      provider,
+      providerLabel: providerDisplayLabel(provider),
+      accountKey: String(row.accountKey || '').trim(),
+      accountDisplay: row.accountEmail || row.accountLabel || row.accountName || 'Default',
+      remainingPercent
+    });
+  }
+
+  candidates.sort((a, b) => b.remainingPercent - a.remainingPercent);
 
   const lowAccounts = [];
   for (const row of providers) {
@@ -97,7 +136,7 @@ function summarizeQuotaHandoff(limits) {
   }
 
   return {
-    recommendedNext: bestList[0] || null,
+    recommendedNext: candidates[0] || null,
     lowAccounts: lowAccounts.slice(0, 4)
   };
 }

@@ -3235,7 +3235,11 @@ const DASHBOARD_CLIENT_JS = `(function () {
     const todayTokens = finiteNum(today.totalTokens) || 0;
     const todayCost = finiteNum(today.costUsd) || 0;
     const cacheRead = finiteNum(primary.cacheRead) || finiteNum(primary.cachedTokens) || finiteNum(primary.cacheReadTokens) || 0;
-    const inputTotal = (finiteNum(primary.input) || finiteNum(primary.inputTokens) || 0) + cacheRead;
+    const explicitInput = finiteNum(primary.input) || finiteNum(primary.inputTokens) || 0;
+    const outputTokens = finiteNum(primary.output) || finiteNum(primary.outputTokens) || 0;
+    const inputTotal = explicitInput > 0
+      ? (explicitInput + cacheRead)
+      : Math.max(cacheRead, Math.max(0, totalTokens - outputTokens));
     const cacheHitPct = inputTotal > 0 ? Math.min(99, Math.round((cacheRead / inputTotal) * 100)) : 0;
     const cacheSavedUsd = cacheRead > 0 ? Math.round((cacheRead / 1000000) * 2.2 * 100) / 100 : 0;
 

@@ -83,14 +83,14 @@ function primaryWindowOf(row) {
   return { window: worst, usedPercent: worstUsed >= 0 ? worstUsed : null };
 }
 
-async function fetchHubStats(hubUrl, secret, fetchImpl = globalThis.fetch) {
+async function fetchHubJson(hubUrl, routePath, secret, fetchImpl = globalThis.fetch) {
   if (!hubUrl || typeof fetchImpl !== 'function') return null;
   const cleanUrl = String(hubUrl).trim().replace(/\/+$/, '');
   if (!/^https?:\/\//i.test(cleanUrl)) return null;
   const headers = { Accept: 'application/json' };
   if (secret) headers.Authorization = `Bearer ${String(secret).trim()}`;
   try {
-    const res = await fetchImpl(`${cleanUrl}/api/stats`, {
+    const res = await fetchImpl(`${cleanUrl}${routePath}`, {
       method: 'GET',
       headers,
       signal: AbortSignal.timeout(6000)
@@ -101,6 +101,42 @@ async function fetchHubStats(hubUrl, secret, fetchImpl = globalThis.fetch) {
   } catch (_) {
     return null;
   }
+}
+
+async function fetchHubStats(hubUrl, secret, fetchImpl = globalThis.fetch) {
+  return fetchHubJson(hubUrl, '/api/stats', secret, fetchImpl);
+}
+
+async function fetchHubHistory(hubUrl, secret, fetchImpl = globalThis.fetch) {
+  return fetchHubJson(hubUrl, '/api/history?days=90', secret, fetchImpl);
+}
+
+function loadLocalFallbackHistory(dataDir = sharedDataDir()) {
+  const archive = readJson(path.join(dataDir, 'daily-history-archive.json'), null);
+  if (!archive || typeof archive !== 'object') return null;
+  const byDate = new Map();
+  for (const bucket of [archive.days, archive.liveDays]) {
+    if (!bucket || typeof bucket !== 'object') continue;
+    for (const [dateKey, entry] of Object.entries(bucket)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !entry || typeof entry !== 'object') continue;
+      let tokens = 0;
+      let cost = 0;
+      for (const obs of Object.values(entry.observations || {})) {
+        if (!obs || typeof obs !== 'object') continue;
+        tokens += Number(obs.tokens || 0);
+        cost += Number(obs.cost || 0);
+      }
+      if (tokens > 0 || cost > 0) {
+        const prev = byDate.get(dateKey);
+        if (!prev || tokens >= prev.tokens) {
+          byDate.set(dateKey, { date: dateKey, tokens: Math.round(tokens), cost: Math.round(cost * 10000) / 10000 });
+        }
+      }
+    }
+  }
+  if (byDate.size === 0) return null;
+  const daily = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+  return { daily };
 }
 
 function loadLocalFallbackStats(dataDir = sharedDataDir()) {
@@ -137,20 +173,32 @@ async function resolveStats({ args = {}, env = process.env, dataDir = sharedData
 
   if (explicitHub) {
     const remote = await fetchHubStats(explicitHub, explicitSecret, fetchImpl);
-    if (remote) return { stats: remote, source: explicitHub, timeZone };
+    if (remote) {
+      const history = remote.history || await fetchHubHistory(explicitHub, explicitSecret, fetchImpl) || loadLocalFallbackHistory(dataDir);
+      return { stats: history ? { ...remote, history } : remote, source: explicitHub, timeZone };
+    }
   }
 
   const localHubUrl = `http://127.0.0.1:${settings.hubPort || env.TOKEN_MONITOR_HUB_PORT || 17321}`;
-  const localHub = await fetchHubStats(localHubUrl, explicitSecret || settings.hubSecret || '', fetchImpl);
-  if (localHub) return { stats: localHub, source: localHubUrl, timeZone };
+  const localSecret = explicitSecret || settings.hubSecret || '';
+  const localHub = await fetchHubStats(localHubUrl, localSecret, fetchImpl);
+  if (localHub) {
+    const history = localHub.history || await fetchHubHistory(localHubUrl, localSecret, fetchImpl) || loadLocalFallbackHistory(dataDir);
+    return { stats: history ? { ...localHub, history } : localHub, source: localHubUrl, timeZone };
+  }
 
   if (settings.hubUrl && explicitSecret) {
     const configuredRemote = await fetchHubStats(settings.hubUrl, explicitSecret, fetchImpl);
-    if (configuredRemote) return { stats: configuredRemote, source: settings.hubUrl, timeZone };
+    if (configuredRemote) {
+      const history = configuredRemote.history || await fetchHubHistory(settings.hubUrl, explicitSecret, fetchImpl) || loadLocalFallbackHistory(dataDir);
+      return { stats: history ? { ...configuredRemote, history } : configuredRemote, source: settings.hubUrl, timeZone };
+    }
   }
 
   const fallback = loadLocalFallbackStats(dataDir);
-  return { stats: fallback, source: fallback ? 'local-cache' : 'none', timeZone };
+  const localHistory = loadLocalFallbackHistory(dataDir);
+  const stats = fallback && localHistory && !fallback.history ? { ...fallback, history: localHistory } : fallback;
+  return { stats, source: stats ? 'local-cache' : 'none', timeZone };
 }
 
 function formatCompactLine(stats, nowMs = Date.now()) {

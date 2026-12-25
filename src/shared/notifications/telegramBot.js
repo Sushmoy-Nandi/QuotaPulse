@@ -63,6 +63,7 @@ const BOT_BUTTON_LABELS = Object.freeze({
     today: '🪙 Today',
     next: '⏳ Next Resets',
     plan: '🗓 Shift Plan',
+    clock: '⏰ Clock',
     refresh: '🔄 Refresh',
     mute2h: '🔇 Mute 2h',
     unmuteAll: '🔔 Unmute All',
@@ -74,6 +75,7 @@ const BOT_BUTTON_LABELS = Object.freeze({
     today: '🪙 আজকের খরচ',
     next: '⏳ পরবর্তী রিসেট',
     plan: '🗓 শিফট ম্যাপ',
+    clock: '⏰ ক্লক',
     refresh: '🔄 রিফ্রেশ',
     mute2h: '🔇 ২ ঘণ্টা মিউট',
     unmuteAll: '🔔 সব আনমিউট',
@@ -85,6 +87,7 @@ const BOT_BUTTON_LABELS = Object.freeze({
     today: '🪙 今日用量',
     next: '⏳ 重置倒數',
     plan: '🗓 輪換排程',
+    clock: '⏰ 時鐘優化',
     refresh: '🔄 重新整理',
     mute2h: '🔇 靜音 2h',
     unmuteAll: '🔔 取消全部靜音',
@@ -96,6 +99,7 @@ const BOT_BUTTON_LABELS = Object.freeze({
     today: '🪙 今日用量',
     next: '⏳ 重置倒计时',
     plan: '🗓 轮换排程',
+    clock: '⏰ 时钟优化',
     refresh: '🔄 刷新',
     mute2h: '🔇 静音 2h',
     unmuteAll: '🔔 取消全部静音',
@@ -107,6 +111,7 @@ const BOT_BUTTON_LABELS = Object.freeze({
     today: '🪙 本日の利用',
     next: '⏳ 次回リセット',
     plan: '🗓 シフト表',
+    clock: '⏰ クロック',
     refresh: '🔄 更新',
     mute2h: '🔇 2時間ミュート',
     unmuteAll: '🔔 ミュート解除',
@@ -118,6 +123,7 @@ const BOT_BUTTON_LABELS = Object.freeze({
     today: '🪙 오늘 사용량',
     next: '⏳ 다음 초기화',
     plan: '🗓 시프트 맵',
+    clock: '⏰ 클럭',
     refresh: '🔄 새로고침',
     mute2h: '🔇 2시간 음소거',
     unmuteAll: '🔔 모두 해제',
@@ -171,13 +177,14 @@ function buildAlertInlineKeyboard(event, { locale = 'en' } = {}) {
 
 function buildReplyInlineKeyboard(command, locale = 'en', { hasMutes = false } = {}) {
   const labels = buttonLabelsFor(locale);
-  const refreshCmd = (command === 'today' || command === 'next' || command === 'status' || command === 'plan')
+  const refreshCmd = (command === 'today' || command === 'next' || command === 'status' || command === 'plan' || command === 'clock')
     ? command
     : 'status';
   const rows = [
     [
       { text: labels.refresh, callback_data: `cmd:${refreshCmd}` },
-      { text: labels.status, callback_data: 'cmd:status' }
+      { text: labels.status, callback_data: 'cmd:status' },
+      { text: labels.clock, callback_data: 'cmd:clock' }
     ],
     [
       { text: labels.today, callback_data: 'cmd:today' },
@@ -198,6 +205,7 @@ function commandTextFromCallbackData(rawData) {
   if (data === 'cmd:today') return '/today';
   if (data === 'cmd:next') return '/next';
   if (data === 'cmd:plan') return '/plan';
+  if (data === 'cmd:clock') return '/clock';
   if (data === 'cmd:help') return '/help';
   if (data === 'unmute:all') return '/unmute all';
   const muteMatch = /^mute:([a-z0-9._-]{1,40})(?::(\d{1,3}[mhd]))?$/i.exec(data);

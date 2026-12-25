@@ -71,8 +71,14 @@ function normalizeSessions(stats) {
   const seen = new Set();
   const periods = [stats?.periods?.allTime, stats?.periods?.month, stats?.periods?.today];
   for (const period of periods) {
-    const list = Array.isArray(period?.sessions) ? period.sessions
-      : (Array.isArray(period?.bySession) ? period.bySession : []);
+    let list = [];
+    if (Array.isArray(period?.sessions)) {
+      list = period.sessions;
+    } else if (period?.sessions && typeof period.sessions === 'object') {
+      list = Object.values(period.sessions);
+    } else if (Array.isArray(period?.bySession)) {
+      list = period.bySession;
+    }
     for (const s of list) {
       if (!s || typeof s !== 'object') continue;
       const key = String(s.sessionId || s.id || `${s.client}:${s.lastUsedAt || s.startedAt}:${s.totalTokens}`);
