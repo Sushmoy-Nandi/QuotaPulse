@@ -453,6 +453,47 @@ test('_quotaSummaryWindows recognizes cadence aliases and marks disabled buckets
       ['Gemini weekly', 'weekly', 0.65]
     ]
   );
+
+  const aicodePayload = probe._quotaSummaryWindows({
+    quotaSummary: {
+      groups: [{
+        displayName: 'Gemini Models',
+        buckets: [
+          { bucketId: 'gemini-weekly', refreshWindowLabel: 'weekly', remainingFraction: 0.95, resetTime: '2026-12-30T13:09:58Z' },
+          { bucketId: 'gemini-5h', refreshWindowLabel: '5h', resetTime: '2026-12-25T17:52:59Z' }
+        ]
+      }]
+    }
+  });
+  assert.deepEqual(
+    aicodePayload.map((window) => [window.name, window.kind, window.remainingFraction]),
+    [
+      ['Gemini 5-hour', 'session', 0],
+      ['Gemini weekly', 'weekly', 0.95]
+    ]
+  );
+
+  const cliPayload = probe._quotaSummaryWindows({
+    command: {
+      name: 'usage',
+      data: {
+        groups: [{
+          name: 'Gemini Models',
+          buckets: [
+            { id: 'gemini-weekly', name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: 0.92, reset_time: '2026-12-30T13:09:58Z' },
+            { id: 'gemini-5h', name: 'Five Hour Limit Remaining', window: '5h', remaining_fraction: 0.69, reset_time: '2026-12-25T17:52:59Z' }
+          ]
+        }]
+      }
+    }
+  });
+  assert.deepEqual(
+    cliPayload.map((window) => [window.name, window.kind, window.remainingFraction, window.resetTime]),
+    [
+      ['Gemini 5-hour', 'session', 0.69, '2026-12-25T17:52:59.000Z'],
+      ['Gemini weekly', 'weekly', 0.92, '2026-12-30T13:09:58.000Z']
+    ]
+  );
 });
 
 test('probe prefers quota summary and merges identity from GetUserStatus', async () => {

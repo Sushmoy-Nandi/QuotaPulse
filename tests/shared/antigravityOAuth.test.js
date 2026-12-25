@@ -111,6 +111,7 @@ test('authorizationUrl requests offline Google access with state, PKCE, and Anti
     'https://www.googleapis.com/auth/cloud-platform',
     'https://www.googleapis.com/auth/userinfo.email',
     'https://www.googleapis.com/auth/userinfo.profile',
+    'https://www.googleapis.com/auth/aicode',
     'https://www.googleapis.com/auth/cclog',
     'https://www.googleapis.com/auth/experimentsandconfigs'
   ]);
@@ -273,19 +274,22 @@ test('fetchRemoteSnapshot follows the Antigravity Hub daily onboarding protocol'
 
   const loadRequest = requests[0];
   assert.deepEqual(loadRequest.body, { metadata: { ideType: 'ANTIGRAVITY' } });
-  assert.match(loadRequest.headers['user-agent'], /^antigravity\/hub\/2\.9\.1 /);
+  assert.match(loadRequest.headers['user-agent'], /^antigravity\/hub\/2\.41\.3 \(aidev_client; .*cl=1047239238\)$/);
   assert.equal(loadRequest.headers.accept, '*/*');
   const onboardRequest = requests[1];
   assert.deepEqual(onboardRequest.body, {
     tier_id: 'free-tier',
     metadata: {
       ide_type: 'ANTIGRAVITY',
-      ide_version: '2.9.1',
+      ide_version: '2.41.3',
       ide_name: 'antigravity'
     }
   });
   assert.match(onboardRequest.headers['user-agent'], /google-api-nodejs-client\/10\.3\.0$/);
   assert.equal(onboardRequest.headers['x-goog-api-client'], 'gl-node/22.21.1');
+  const summaryRequest = requests[3];
+  assert.equal(summaryRequest.url, 'https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary');
+  assert.match(summaryRequest.headers['user-agent'], /^antigravity\/hub\/2\.41\.3 \(aidev_client; .*cl=1047239238\)$/);
   assert.deepEqual(waits, [2000]);
   assert.equal(renewed.projectId, 'project-1');
   assert.equal(snapshot.accountPlan, '');
@@ -645,6 +649,127 @@ test('managedAccountsForCollector preserves account metadata when its credential
   assert.equal(accounts.length, 1);
   assert.equal(accounts[0].accountEmail, 'user@example.com');
   assert.equal(accounts[0].credentials, null);
+});
+
+test('fetchRemoteSnapshot backfills missing Gemini 5-hour and weekly from AICode fetchQuotaStatus', async () => {
+  const requests = [];
+  const snapshot = await antigravityOAuth.fetchRemoteSnapshot({
+    id: 'account-1',
+    accountEmail: 'user@example.com',
+    credentials: {
+      accessToken: 'access',
+      expiresAt: Date.now() + 3600_000,
+      clientId: 'client',
+      clientSecret: 'secret',
+      projectId: 'project-1'
+    }
+  }, {
+    collapsePools: antigravityProbe._collapsePools,
+    quotaSummaryWindows: antigravityProbe._quotaSummaryWindows,
+    fetch: async (url, init) => {
+      requests.push({ url, method: init?.method, headers: init?.headers });
+      if (url.endsWith(':loadCodeAssist')) {
+        return response(200, { paidTier: { id: 'g1-pro-tier' } });
+      }
+      if (url === 'https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary') {
+        return response(200, {
+          groups: [{
+            displayName: 'Claude and GPT models',
+            buckets: [
+              { bucketId: '3p-5h', window: '5h', remainingFraction: 1 },
+              { bucketId: '3p-weekly', window: 'weekly', remainingFraction: 0.5, resetTime: '2026-12-30T21:03:00Z' }
+            ]
+          }]
+        });
+      }
+      if (url === 'https://aicode.googleapis.com/v1alpha:fetchQuotaStatus') {
+        return response(200, {
+          quotaSummary: {
+            groups: [
+              {
+                displayName: 'Gemini Models',
+                buckets: [
+                  { bucketId: 'gemini-weekly', displayName: 'Weekly Limit Remaining', refreshWindowLabel: 'weekly', remainingFraction: 0.92, resetTime: '2026-12-30T13:09:58Z' },
+                  { bucketId: 'gemini-5h', displayName: 'Five Hour Limit Remaining', refreshWindowLabel: '5h', remainingFraction: 0.69, resetTime: '2026-12-25T17:52:59Z' }
+                ]
+              },
+              {
+                displayName: 'Claude and GPT models',
+                buckets: [
+                  { bucketId: '3p-weekly', refreshWindowLabel: 'weekly', remainingFraction: 0.99 }
+                ]
+              }
+            ]
+          }
+        });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    }
+  });
+
+  const aicodeReq = requests.find((req) => req.url === 'https://aicode.googleapis.com/v1alpha:fetchQuotaStatus');
+  assert.ok(aicodeReq);
+  assert.equal(aicodeReq.method, 'GET');
+  assert.equal(aicodeReq.headers['x-aicode-account-track'], 'consumer');
+  assert.deepEqual(
+    snapshot.windows.map((window) => [window.name, window.kind, window.remainingFraction, window.resetTime]),
+    [
+      ['Gemini 5-hour', 'session', 0.69, '2026-12-25T17:52:59.000Z'],
+      ['Gemini weekly', 'weekly', 0.92, '2026-12-30T13:09:58.000Z'],
+      ['Claude/GPT 5-hour', 'session', 1, null],
+      ['Claude/GPT weekly', 'weekly', 0.5, '2026-12-30T21:03:00.000Z']
+    ]
+  );
+  // Once AICode fills both missing Gemini windows, production summary backfill is skipped.
+  assert.equal(
+    requests.some((req) => req.url === 'https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary'),
+    false
+  );
+});
+
+test('fetchRemoteSnapshot uses AICode fetchQuotaStatus when Cloud Code summaries are empty', async () => {
+  const snapshot = await antigravityOAuth.fetchRemoteSnapshot({
+    id: 'account-1',
+    accountEmail: 'user@example.com',
+    credentials: {
+      accessToken: 'access',
+      expiresAt: Date.now() + 3600_000,
+      clientId: 'client',
+      clientSecret: 'secret',
+      projectId: 'project-1'
+    }
+  }, {
+    collapsePools: antigravityProbe._collapsePools,
+    quotaSummaryWindows: antigravityProbe._quotaSummaryWindows,
+    fetch: async (url) => {
+      if (url.endsWith(':loadCodeAssist')) return response(200, { paidTier: { id: 'g1-pro-tier' } });
+      if (url.endsWith(':retrieveUserQuotaSummary')) return response(200, { groups: [] });
+      if (url === 'https://aicode.googleapis.com/v1alpha:fetchQuotaStatus') {
+        return response(200, {
+          quotaSummary: {
+            groups: [
+              {
+                displayName: 'Gemini Models',
+                buckets: [
+                  { bucketId: 'gemini-weekly', refreshWindowLabel: 'weekly', remainingFraction: 0.95, resetTime: '2026-12-30T13:09:58Z' },
+                  { bucketId: 'gemini-5h', refreshWindowLabel: '5h', resetTime: '2026-12-25T17:52:59Z' }
+                ]
+              }
+            ]
+          }
+        });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    }
+  });
+
+  assert.deepEqual(
+    snapshot.windows.map((window) => [window.name, window.kind, window.remainingFraction]),
+    [
+      ['Gemini 5-hour', 'session', 0],
+      ['Gemini weekly', 'weekly', 0.95]
+    ]
+  );
 });
 
 test('fetchRemoteSnapshot surfaces Google account verification without swallowing it as a quota fallback', async () => {

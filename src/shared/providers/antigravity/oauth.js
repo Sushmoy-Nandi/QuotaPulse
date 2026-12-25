@@ -11,17 +11,20 @@ const USERINFO_URL = 'https://www.googleapis.com/oauth2/v2/userinfo';
 const API_BASE_URL = 'https://cloudcode-pa.googleapis.com';
 const API_DAILY_BASE_URL = 'https://daily-cloudcode-pa.googleapis.com';
 const API_DAILY_SANDBOX_BASE_URL = 'https://daily-cloudcode-pa.sandbox.googleapis.com';
-// CLIProxyAPI follows Antigravity Hub's own client identity. Cloud Code rejects
-// newer model data for clients below 2.9.0, so keep the same safe floor when an
-// installed app is older or unavailable.
-const ANTIGRAVITY_CLIENT_VERSION = '2.9.1';
-const ANTIGRAVITY_USER_AGENT = `antigravity/hub/${ANTIGRAVITY_CLIENT_VERSION} darwin/arm64`;
+const API_AICODE_BASE_URL = 'https://aicode.googleapis.com';
+// Follow Antigravity Hub's current client identity so Cloud Code's
+// retrieveUserQuotaSummary does not gate out newer Gemini model groups
+// (clients below 2.35.0 can omit Gemini Models / weekly buckets).
+const ANTIGRAVITY_CLIENT_VERSION = '2.41.3';
+const ANTIGRAVITY_CLIENT_CHANGELIST = '1047239238';
+const ANTIGRAVITY_USER_AGENT = `antigravity/hub/${ANTIGRAVITY_CLIENT_VERSION} (aidev_client; os_type=darwin; arch=arm64; cl=${ANTIGRAVITY_CLIENT_CHANGELIST})`;
 const ANTIGRAVITY_ONBOARD_USER_AGENT = `${ANTIGRAVITY_USER_AGENT} google-api-nodejs-client/10.3.0`;
 const ANTIGRAVITY_GOOG_API_CLIENT = 'gl-node/22.21.1';
 const SCOPES = Object.freeze([
   'https://www.googleapis.com/auth/cloud-platform',
   'https://www.googleapis.com/auth/userinfo.email',
   'https://www.googleapis.com/auth/userinfo.profile',
+  'https://www.googleapis.com/auth/aicode',
   'https://www.googleapis.com/auth/cclog',
   'https://www.googleapis.com/auth/experimentsandconfigs'
 ]);
@@ -285,6 +288,7 @@ async function exchangeAuthorizationCode({ code, client, redirectUri, codeVerifi
   const payload = await responseJson(response, 'Google OAuth exchange failed');
   if (!trimmed(payload.access_token)) throw errorWithStatus('unauthorized', 'Google OAuth exchange returned no access token');
   const nowMs = (deps.now || Date.now)();
+  const scope = trimmed(payload.scope);
   return {
     accessToken: trimmed(payload.access_token),
     refreshToken: trimmed(payload.refresh_token),
@@ -292,7 +296,8 @@ async function exchangeAuthorizationCode({ code, client, redirectUri, codeVerifi
     idToken: trimmed(payload.id_token),
     clientId: trimmed(client?.clientId),
     clientSecret: trimmed(client?.clientSecret),
-    projectId: ''
+    projectId: '',
+    ...(scope ? { scope } : {})
   };
 }
 
@@ -324,12 +329,14 @@ async function refreshCredential(credential, deps = {}) {
     signal: deps.signal
   });
   const payload = await responseJson(response, 'Google OAuth refresh failed');
+  const scope = trimmed(payload.scope) || trimmed(credential?.scope);
   const updated = {
     ...credential,
     accessToken: trimmed(payload.access_token),
     refreshToken: trimmed(payload.refresh_token) || refreshToken,
     expiresAt: nowMs + Math.max(0, Number(payload.expires_in) || 0) * 1000,
-    idToken: trimmed(payload.id_token) || trimmed(credential?.idToken)
+    idToken: trimmed(payload.id_token) || trimmed(credential?.idToken),
+    ...(scope ? { scope } : {})
   };
   if (!updated.accessToken) throw errorWithStatus('unauthorized', 'Google OAuth refresh returned no access token');
   await deps.onCredentialRenewed?.(updated, credential);
@@ -351,6 +358,34 @@ async function cloudCodeRequest(endpoint, accessToken, body, deps = {}, options 
     signal: deps.signal
   });
   return responseJson(response, `Antigravity API ${endpoint} failed`);
+}
+
+async function aicodeRequest(endpoint, accessToken, deps = {}, options = {}) {
+  const baseUrl = trimmed(options.baseUrl) || API_AICODE_BASE_URL;
+  const response = await (deps.fetch || fetch)(`${baseUrl}${endpoint}`, {
+    method: 'GET',
+    headers: {
+      authorization: `Bearer ${accessToken}`,
+      accept: 'application/json',
+      'user-agent': trimmed(options.userAgent) || ANTIGRAVITY_USER_AGENT,
+      'x-aicode-account-track': 'consumer',
+      ...(options.headers || {})
+    },
+    signal: deps.signal
+  });
+  return responseJson(response, `Antigravity AICode ${endpoint} failed`);
+}
+
+async function fetchAicodeSummaryWindows(accessToken, quotaSummaryWindows, deps = {}) {
+  if (typeof quotaSummaryWindows !== 'function') return [];
+  try {
+    const status = await aicodeRequest('/v1alpha:fetchQuotaStatus', accessToken, deps);
+    return quotaSummaryWindows(status);
+  } catch (error) {
+    if (deps.signal?.aborted) throw error;
+    deps.logger?.(`Antigravity AICode quota status unavailable: ${error.message}`);
+    return [];
+  }
 }
 
 function projectIdFrom(value) {
@@ -641,10 +676,17 @@ async function fetchRemoteSnapshot(account, deps = {}) {
         const windows = quotaSummaryWindows(summary);
         if (windows.some((window) => window.remainingFraction !== null)) {
           let mergedWindows = windows;
-          const hasAnyWeekly = mergedWindows.some((window) => window?.kind === 'weekly' && window.remainingFraction !== null);
-          const missingGeminiSession = !hasSummaryWindow(mergedWindows, 'Gemini ', 'session');
-          const missingGeminiWeekly = hasAnyWeekly && !hasSummaryWindow(mergedWindows, 'Gemini ', 'weekly');
-          if (baseUrl === API_DAILY_BASE_URL && (missingGeminiSession || missingGeminiWeekly)) {
+          const hasAnyWeekly = () => mergedWindows.some((window) => window?.kind === 'weekly' && window.remainingFraction !== null);
+          const missingGeminiSession = () => !hasSummaryWindow(mergedWindows, 'Gemini ', 'session');
+          const missingGeminiWeekly = () => hasAnyWeekly() && !hasSummaryWindow(mergedWindows, 'Gemini ', 'weekly');
+          if (missingGeminiSession() || missingGeminiWeekly()) {
+            const aicodeWindows = (await fetchAicodeSummaryWindows(credential.accessToken, quotaSummaryWindows, deps))
+              .filter((window) => String(window?.name || '').startsWith('Gemini ') && window.remainingFraction !== null);
+            if (aicodeWindows.length > 0) {
+              mergedWindows = mergeSummaryWindows(mergedWindows, aicodeWindows);
+            }
+          }
+          if (baseUrl === API_DAILY_BASE_URL && (missingGeminiSession() || missingGeminiWeekly())) {
             try {
               const prodSummary = await cloudCodeRequest(
                 '/v1internal:retrieveUserQuotaSummary',
@@ -664,7 +706,7 @@ async function fetchRemoteSnapshot(account, deps = {}) {
               deps.logger?.(`Antigravity production Gemini summary backfill unavailable: ${error.message}`);
             }
           }
-          if (!hasSummaryWindow(mergedWindows, 'Gemini ', 'session')) {
+          if (missingGeminiSession()) {
             const geminiWindow = await fetchGeminiBackfillWindow(credential.accessToken, projectBody, baseUrl, deps);
             if (geminiWindow) mergedWindows = mergeSummaryWindows(mergedWindows, geminiWindow);
           }
@@ -679,6 +721,15 @@ async function fetchRemoteSnapshot(account, deps = {}) {
         if (error?.status === 'unauthorized' || error?.status === 'verificationRequired' || error?.status === 'rateLimited') throw error;
         deps.logger?.(`Antigravity quota summary unavailable: ${error.message}`);
       }
+    }
+    const aicodeFallback = await fetchAicodeSummaryWindows(credential.accessToken, quotaSummaryWindows, deps);
+    if (aicodeFallback.some((window) => window.remainingFraction !== null)) {
+      return {
+        accountEmail: normalizeEmail(account?.accountEmail),
+        accountPlan: planFromLoadResponse(loadResponse, credential),
+        windows: aicodeFallback,
+        sourceDetail: 'oauth'
+      };
     }
   }
   let models;

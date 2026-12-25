@@ -445,12 +445,20 @@ function parseResetTime(value) {
 function quotaRemainingFraction(bucket) {
   const direct = bucket?.remainingFraction;
   if (typeof direct === 'number' && Number.isFinite(direct)) return direct;
+  const snake = bucket?.remaining_fraction;
+  if (typeof snake === 'number' && Number.isFinite(snake)) return snake;
   const remaining = bucket?.remaining;
   if (typeof remaining?.remainingFraction === 'number' && Number.isFinite(remaining.remainingFraction)) {
     return remaining.remainingFraction;
   }
   if (remaining?.case === 'remainingFraction' && typeof remaining.value === 'number' && Number.isFinite(remaining.value)) {
     return remaining.value;
+  }
+  // Proto3 JSON omits 0.0 float values; a non-disabled bucket carrying an
+  // explicit reset timestamp without a remaining fraction is exhausted (0%).
+  if (bucket?.disabled !== true && direct === undefined && snake === undefined && remaining === undefined
+    && (bucket?.resetTime || bucket?.reset_time)) {
+    return 0;
   }
   return null;
 }
@@ -467,7 +475,14 @@ function quotaBucketKind(bucket) {
   const sessionAliases = new Set(['session', '5h', '5-hour', 'five hour', 'five-hour']);
   const weeklyAliases = new Set(['weekly', 'week', '7d', '7-day', '7-days', 'seven day', 'seven-day', '1w']);
   const candidates = [];
-  for (const value of [bucket?.window, bucket?.bucketId, bucket?.displayName]) {
+  for (const value of [
+    bucket?.window,
+    bucket?.refreshWindowLabel,
+    bucket?.bucketId,
+    bucket?.id,
+    bucket?.displayName,
+    bucket?.name
+  ]) {
     const normalized = String(value || '').trim().toLowerCase().replaceAll('_', '-');
     if (!normalized) continue;
     candidates.push(normalized);
@@ -490,11 +505,11 @@ function quotaBucketKind(bucket) {
 }
 
 function quotaSummaryWindows(payload) {
-  const summary = payload?.response || payload?.summary || payload;
+  const summary = payload?.quotaSummary || payload?.command?.data || payload?.response || payload?.summary || payload;
   const groups = Array.isArray(summary?.groups) ? summary.groups : [];
   const windows = [];
   for (const group of groups) {
-    const groupName = quotaGroupName(group?.displayName);
+    const groupName = quotaGroupName(group?.displayName || group?.name);
     for (const bucket of Array.isArray(group?.buckets) ? group.buckets : []) {
       const kind = quotaBucketKind(bucket);
       if (!kind) continue;
@@ -504,7 +519,7 @@ function quotaSummaryWindows(payload) {
         kind,
         name: `${groupName} ${kind === 'session' ? '5-hour' : 'weekly'}`,
         remainingFraction: disabled ? null : remainingFraction,
-        resetTime: parseResetTime(bucket?.resetTime),
+        resetTime: parseResetTime(bucket?.resetTime ?? bucket?.reset_time),
         resetDescription: typeof bucket?.description === 'string' ? bucket.description : '',
         showMeter: !disabled && remainingFraction !== null
       });
