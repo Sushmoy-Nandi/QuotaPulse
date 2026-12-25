@@ -386,6 +386,71 @@ test('fetchRemoteSnapshot backfills missing Gemini quota from retrieveUserQuota 
   assert.ok(urls.includes('https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota'));
 });
 
+test('fetchRemoteSnapshot backfills missing Gemini weekly from production summary while keeping daily 5-hour reading', async () => {
+  const snapshot = await antigravityOAuth.fetchRemoteSnapshot({
+    id: 'account-1',
+    accountEmail: 'user@example.com',
+    credentials: {
+      accessToken: 'access',
+      expiresAt: Date.now() + 3600_000,
+      clientId: 'client',
+      clientSecret: 'secret',
+      projectId: 'project-1'
+    }
+  }, {
+    collapsePools: antigravityProbe._collapsePools,
+    quotaSummaryWindows: antigravityProbe._quotaSummaryWindows,
+    fetch: async (url) => {
+      if (url.endsWith(':loadCodeAssist')) {
+        return response(200, { paidTier: { id: 'g1-pro-tier' } });
+      }
+      if (url === 'https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary') {
+        return response(200, {
+          groups: [
+            {
+              displayName: 'Gemini Models',
+              buckets: [
+                { bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.922, resetTime: '2026-12-25T17:52:00Z' }
+              ]
+            },
+            {
+              displayName: 'Claude and GPT models',
+              buckets: [
+                { bucketId: '3p-5h', window: '5h', remainingFraction: 1 },
+                { bucketId: '3p-weekly', window: 'weekly', remainingFraction: 0.5, resetTime: '2026-12-30T21:03:00Z' }
+              ]
+            }
+          ]
+        });
+      }
+      if (url === 'https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary') {
+        return response(200, {
+          groups: [
+            {
+              displayName: 'Gemini Models',
+              buckets: [
+                { bucketId: 'gemini-5h', window: '5h', remainingFraction: 1 },
+                { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.78, resetTime: '2026-12-31T00:00:00Z' }
+              ]
+            }
+          ]
+        });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    }
+  });
+
+  assert.deepEqual(
+    snapshot.windows.map((window) => [window.name, window.kind, window.remainingFraction, window.resetTime]),
+    [
+      ['Gemini 5-hour', 'session', 0.922, '2026-12-25T17:52:00.000Z'],
+      ['Gemini weekly', 'weekly', 0.78, '2026-12-31T00:00:00.000Z'],
+      ['Claude/GPT 5-hour', 'session', 1, null],
+      ['Claude/GPT weekly', 'weekly', 0.5, '2026-12-30T21:03:00.000Z']
+    ]
+  );
+});
+
 test('fetchRemoteSnapshot falls back to fetchAvailableModels for Gemini backfill when retrieveUserQuota fails', async () => {
   const snapshot = await antigravityOAuth.fetchRemoteSnapshot({
     id: 'account-1',

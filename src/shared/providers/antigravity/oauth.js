@@ -511,9 +511,11 @@ function parseResetTime(value) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-function hasGeminiWindow(windows) {
+function hasSummaryWindow(windows, groupPrefix, kind) {
   return (Array.isArray(windows) ? windows : []).some((window) => (
-    /^gemini\b/i.test(String(window?.name || '').trim())
+    String(window?.name || '').startsWith(groupPrefix)
+    && (!kind || window?.kind === kind)
+    && window?.remainingFraction !== null
   ));
 }
 
@@ -554,13 +556,37 @@ function geminiWindowFromModels(models) {
   };
 }
 
-function mergeSummaryWindows(windows, extraWindow) {
+function sortSummaryWindows(windows) {
   const groupRank = (name) => (
     String(name || '').startsWith('Gemini ') ? 0 : String(name || '').startsWith('Claude/GPT ') ? 1 : 2
   );
   const kindRank = (kind) => (kind === 'session' ? 0 : 1);
-  return [extraWindow, ...(Array.isArray(windows) ? windows : [])]
+  return [...(Array.isArray(windows) ? windows : [])]
     .sort((a, b) => groupRank(a.name) - groupRank(b.name) || kindRank(a.kind) - kindRank(b.kind));
+}
+
+function mergeSummaryWindows(primaryWindows, extraWindows) {
+  const primary = Array.isArray(primaryWindows) ? primaryWindows : [];
+  const extras = Array.isArray(extraWindows) ? extraWindows : (extraWindows ? [extraWindows] : []);
+  const existingKeys = new Set(
+    primary
+      .filter((window) => window && window.remainingFraction !== null)
+      .map((window) => `${String(window.kind || '').toLowerCase()}:${String(window.name || '').trim().toLowerCase()}`)
+  );
+  const merged = [...primary];
+  for (const extra of extras) {
+    if (!extra || extra.remainingFraction === null) continue;
+    const key = `${String(extra.kind || '').toLowerCase()}:${String(extra.name || '').trim().toLowerCase()}`;
+    if (existingKeys.has(key)) continue;
+    // Drop any disabled/null placeholder for the same window before inserting a live reading.
+    const placeholderIndex = merged.findIndex(
+      (window) => `${String(window?.kind || '').toLowerCase()}:${String(window?.name || '').trim().toLowerCase()}` === key
+    );
+    if (placeholderIndex >= 0) merged.splice(placeholderIndex, 1, extra);
+    else merged.push(extra);
+    existingKeys.add(key);
+  }
+  return sortSummaryWindows(merged);
 }
 
 async function fetchGeminiBackfillWindow(accessToken, projectBody, baseUrl, deps = {}) {
@@ -615,9 +641,32 @@ async function fetchRemoteSnapshot(account, deps = {}) {
         const windows = quotaSummaryWindows(summary);
         if (windows.some((window) => window.remainingFraction !== null)) {
           let mergedWindows = windows;
-          if (!hasGeminiWindow(windows)) {
+          const hasAnyWeekly = mergedWindows.some((window) => window?.kind === 'weekly' && window.remainingFraction !== null);
+          const missingGeminiSession = !hasSummaryWindow(mergedWindows, 'Gemini ', 'session');
+          const missingGeminiWeekly = hasAnyWeekly && !hasSummaryWindow(mergedWindows, 'Gemini ', 'weekly');
+          if (baseUrl === API_DAILY_BASE_URL && (missingGeminiSession || missingGeminiWeekly)) {
+            try {
+              const prodSummary = await cloudCodeRequest(
+                '/v1internal:retrieveUserQuotaSummary',
+                credential.accessToken,
+                projectBody,
+                deps,
+                { baseUrl: API_BASE_URL }
+              );
+              const prodWindows = quotaSummaryWindows(prodSummary).filter((window) => (
+                String(window?.name || '').startsWith('Gemini ') && window.remainingFraction !== null
+              ));
+              if (prodWindows.length > 0) {
+                mergedWindows = mergeSummaryWindows(mergedWindows, prodWindows);
+              }
+            } catch (error) {
+              if (deps.signal?.aborted) throw error;
+              deps.logger?.(`Antigravity production Gemini summary backfill unavailable: ${error.message}`);
+            }
+          }
+          if (!hasSummaryWindow(mergedWindows, 'Gemini ', 'session')) {
             const geminiWindow = await fetchGeminiBackfillWindow(credential.accessToken, projectBody, baseUrl, deps);
-            if (geminiWindow) mergedWindows = mergeSummaryWindows(windows, geminiWindow);
+            if (geminiWindow) mergedWindows = mergeSummaryWindows(mergedWindows, geminiWindow);
           }
           return {
             accountEmail: normalizeEmail(account?.accountEmail),

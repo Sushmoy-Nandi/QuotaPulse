@@ -1307,6 +1307,105 @@ test('Worker Durable Object offline alarm still schedules and fires after a prio
   assert.equal(outbound.length, 2);
 });
 
+test('Worker dispatches independent alerts and offline DO alarms for both Antigravity 5-hour and weekly windows', async () => {
+  const botToken = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw';
+  const { hub, state } = await createWorkerHub({
+    TOKEN_MONITOR_SECRET: 'shh',
+    TOKEN_MONITOR_TELEGRAM_BOT_TOKEN: botToken
+  });
+
+  let currentMs = Date.parse('2026-12-25T13:00:00.000Z');
+  hub.now = () => currentMs;
+
+  const outbound = [];
+  hub.fetchImpl = async (url, init = {}) => {
+    outbound.push({ url: String(url), body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: outbound.length } }), { status: 200 });
+  };
+
+  await hub.fetch(authedRequest('/api/notifications', {
+    method: 'PUT',
+    body: {
+      baseUpdatedAt: '',
+      config: {
+        enabled: true,
+        timeZone: 'Asia/Dhaka',
+        notifyOnReset: true,
+        notifyOnThreshold: true,
+        usageThresholds: [80, 100],
+        desktopEnabled: false,
+        emailEnabled: false,
+        telegramEnabled: true,
+        webhookEnabled: false,
+        telegram: { chatIds: ['2083285237'] }
+      }
+    }
+  }));
+
+  const fiveHourReset = '2026-12-25T17:52:00.000Z';
+  const weeklyReset = '2026-12-30T21:03:00.000Z';
+  const fiveHourResetMs = Date.parse(fiveHourReset);
+  const weeklyResetMs = Date.parse(weeklyReset);
+
+  const postAg = async (gemini5hUsed, geminiWeeklyUsed, claudeWeeklyUsed) => {
+    await hub.fetch(authedRequest('/api/ingest', {
+      method: 'POST',
+      headers: { 'x-token-monitor-response': 'minimal' },
+      body: {
+        deviceId: 'pc',
+        updatedAt: new Date(currentMs).toISOString(),
+        limits: {
+          updatedAt: new Date(currentMs).toISOString(),
+          providers: [
+            {
+              provider: 'antigravity',
+              accountKey: 'sha256:ag-1',
+              accountEmail: 'ag1@example.com',
+              accountLabel: 'Pro',
+              status: 'ok',
+              updatedAt: new Date(currentMs).toISOString(),
+              windows: [
+                { kind: 'session', label: 'Gemini 5-hour', usedPercent: gemini5hUsed, remainingPercent: 100 - gemini5hUsed, resetsAt: fiveHourReset },
+                { kind: 'weekly', label: 'Gemini weekly', usedPercent: geminiWeeklyUsed, remainingPercent: 100 - geminiWeeklyUsed, resetsAt: weeklyReset },
+                { kind: 'weekly', label: 'Claude/GPT weekly', usedPercent: claudeWeeklyUsed, remainingPercent: 100 - claudeWeeklyUsed, resetsAt: weeklyReset }
+              ]
+            }
+          ]
+        }
+      }
+    }));
+    await hub.flushNotifications();
+  };
+
+  // Seed baseline -> next offline alarm schedules at the earlier 5-hour reset.
+  await postAg(20, 40, 50);
+  assert.equal(outbound.length, 0);
+  assert.equal(state.alarmMs, fiveHourResetMs + 5_000);
+
+  // Crossing 80% on Gemini weekly fires a weekly threshold alert independently of 5-hour.
+  currentMs += 60_000;
+  await postAg(30, 82, 50);
+  assert.equal(outbound.length, 1);
+  assert.match(outbound[0].body.caption, /Gemini weekly/);
+  assert.match(outbound[0].body.caption, /80%/);
+
+  // PC goes OFF -> 5-hour offline alarm fires first, then advances alarm to weekly reset 5 days later.
+  currentMs = state.alarmMs;
+  await hub.alarm();
+  assert.equal(outbound.length, 2);
+  assert.match(outbound[1].body.caption, /Gemini 5-hour/);
+  assert.equal(state.alarmMs, weeklyResetMs + 5_000);
+
+  // PC stays OFF until weekly reset -> weekly offline alarms fire for both Gemini weekly & Claude/GPT weekly!
+  currentMs = state.alarmMs;
+  await hub.alarm();
+  assert.equal(outbound.length, 4);
+  const weeklyCaptions = outbound.slice(2).map((item) => item.body.caption).join('\n');
+  assert.match(weeklyCaptions, /Gemini weekly/);
+  assert.match(weeklyCaptions, /Claude\/GPT weekly/);
+  assert.equal(state.alarmMs, null);
+});
+
 test('Worker Durable Object alarm retries failed offline Telegram delivery on the next alarm tick', async () => {
   const botToken = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw';
   const { hub, state } = await createWorkerHub({

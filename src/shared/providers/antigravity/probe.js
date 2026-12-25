@@ -464,17 +464,27 @@ function quotaGroupName(displayName) {
 }
 
 function quotaBucketKind(bucket) {
-  const aliases = new Set(['session', '5h', '5-hour', 'five hour', 'five-hour']);
+  const sessionAliases = new Set(['session', '5h', '5-hour', 'five hour', 'five-hour']);
+  const weeklyAliases = new Set(['weekly', 'week', '7d', '7-day', '7-days', 'seven day', 'seven-day', '1w']);
   const candidates = [];
   for (const value of [bucket?.window, bucket?.bucketId, bucket?.displayName]) {
     const normalized = String(value || '').trim().toLowerCase().replaceAll('_', '-');
     if (!normalized) continue;
     candidates.push(normalized);
-    if (normalized.endsWith(' limit')) candidates.push(normalized.slice(0, -' limit'.length));
+    for (const suffix of [' limit remaining', ' quota remaining', ' remaining', ' limit', ' quota']) {
+      if (normalized.endsWith(suffix)) {
+        const stripped = normalized.slice(0, -suffix.length).trim();
+        if (stripped) candidates.push(stripped);
+      }
+    }
   }
   for (const candidate of candidates) {
-    if (candidate === 'weekly' || candidate.endsWith('-weekly')) return 'weekly';
-    if (aliases.has(candidate) || [...aliases].some((alias) => candidate.endsWith(`-${alias}`))) return 'session';
+    if (weeklyAliases.has(candidate) || [...weeklyAliases].some((alias) => candidate.endsWith(`-${alias}`))) {
+      return 'weekly';
+    }
+    if (sessionAliases.has(candidate) || [...sessionAliases].some((alias) => candidate.endsWith(`-${alias}`))) {
+      return 'session';
+    }
   }
   return null;
 }

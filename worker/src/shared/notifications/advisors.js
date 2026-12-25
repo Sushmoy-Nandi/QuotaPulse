@@ -293,15 +293,27 @@ function isSameAccountIdentity(event, row) {
   return eventFallback === rowFallback;
 }
 
+function modelFamilyPrefix(label) {
+  const lower = cleanText(label).toLowerCase();
+  if (lower.startsWith('gemini ')) return 'gemini';
+  if (lower.startsWith('claude/gpt ')) return 'claude/gpt';
+  return '';
+}
+
 function selectCandidateWindow(windows, event) {
   if (!Array.isArray(windows) || windows.length === 0) return null;
   const eventKind = cleanText(event?.windowKind).toLowerCase();
   const eventLimitId = cleanText(event?.limitId).toLowerCase();
   const eventLabel = cleanText(event?.windowLabel).toLowerCase();
+  const eventFamily = modelFamilyPrefix(eventLabel);
 
   let pool = windows;
+  if (eventFamily) {
+    const familyMatches = windows.filter((win) => modelFamilyPrefix(win.label) === eventFamily);
+    if (familyMatches.length > 0) pool = familyMatches;
+  }
   if (eventKind) {
-    const matchingKind = windows.filter((win) => win.kind === eventKind);
+    const matchingKind = pool.filter((win) => win.kind === eventKind);
     if (matchingKind.length > 0) {
       pool = matchingKind;
       if (eventLimitId) {

@@ -434,6 +434,25 @@ test('_quotaSummaryWindows recognizes cadence aliases and marks disabled buckets
   assert.equal(windows[0].showMeter, true);
   assert.equal(windows[1].remainingFraction, null);
   assert.equal(windows[1].showMeter, false);
+
+  const withoutWindowField = probe._quotaSummaryWindows({
+    groups: [{
+      displayName: 'Gemini Models',
+      buckets: [
+        { displayName: 'Five Hour Limit Remaining', remainingFraction: 0.92 },
+        { displayName: 'Weekly Limit Remaining', remainingFraction: 0.65 },
+        { bucketId: 'gemini-7d', remainingFraction: 0.65 }
+      ]
+    }]
+  });
+  assert.deepEqual(
+    withoutWindowField.map((window) => [window.name, window.kind, window.remainingFraction]),
+    [
+      ['Gemini 5-hour', 'session', 0.92],
+      ['Gemini weekly', 'weekly', 0.65],
+      ['Gemini weekly', 'weekly', 0.65]
+    ]
+  );
 });
 
 test('probe prefers quota summary and merges identity from GetUserStatus', async () => {

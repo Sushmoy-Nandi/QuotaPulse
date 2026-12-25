@@ -315,6 +315,70 @@ test('fetchAntigravityLimits replaces the matching OAuth account with the live R
   assert.equal(result[0].windows[0].remainingPercent, 73);
 });
 
+test('fetchAntigravityLimits merges missing Gemini weekly from OAuth when live RPC omits it', async () => {
+  const result = await fetchAntigravityLimits({
+    antigravityManagedAccounts: [{
+      id: 'same-account',
+      accountEmail: 'Same@Example.com',
+      enabled: true,
+      credentials: {
+        accessToken: 'token-same',
+        refreshToken: 'refresh-same',
+        expiresAt: Date.now() + 3600_000,
+        clientId: 'client',
+        clientSecret: 'secret',
+        projectId: 'project-same'
+      }
+    }]
+  }, {
+    antigravityProbe: async () => ({
+      accountPlan: 'Google AI Pro',
+      accountEmail: 'same@example.com',
+      sourceDetail: 'app',
+      windows: [
+        { name: 'Gemini 5-hour', kind: 'session', remainingFraction: 0.922, resetTime: '2026-12-25T17:52:00Z' },
+        { name: 'Claude/GPT 5-hour', kind: 'session', remainingFraction: 1 },
+        { name: 'Claude/GPT weekly', kind: 'weekly', remainingFraction: 0.5, resetTime: '2026-12-30T21:03:00Z' }
+      ]
+    }),
+    fetch: async (url) => {
+      if (url.endsWith(':loadCodeAssist')) {
+        return { ok: true, status: 200, json: async () => ({ paidTier: { id: 'g1-pro-tier' } }) };
+      }
+      if (url.endsWith(':retrieveUserQuotaSummary')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            groups: [
+              {
+                displayName: 'Gemini Models',
+                buckets: [
+                  { displayName: '5-Hour Limit', window: '5h', remainingFraction: 0.85 },
+                  { displayName: 'Weekly Limit', window: 'weekly', remainingFraction: 0.74, resetTime: '2026-12-31T00:00:00Z' }
+                ]
+              }
+            ]
+          })
+        };
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    }
+  });
+
+  assert.equal(result.length, 1);
+  assert.equal(result[0].source, 'rpc');
+  assert.deepEqual(
+    result[0].windows.map((window) => [window.label, window.kind, Math.round(window.remainingPercent * 10) / 10]),
+    [
+      ['Gemini 5-hour', 'session', 92.2],
+      ['Gemini weekly', 'weekly', 74],
+      ['Claude/GPT 5-hour', 'session', 100],
+      ['Claude/GPT weekly', 'weekly', 50]
+    ]
+  );
+});
+
 test('fetchAntigravityLimits keeps the OAuth plan when quota data is unavailable', async () => {
   const result = await fetchAntigravityLimits({
     antigravityManagedAccounts: [{

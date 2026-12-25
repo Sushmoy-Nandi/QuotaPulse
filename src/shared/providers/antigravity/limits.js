@@ -83,6 +83,49 @@ function antigravityAccountError(account, error, nowMs) {
   });
 }
 
+function isNamedAntigravityGroupWindow(window) {
+  const label = String(window?.label || '').trim();
+  return /^(?:Gemini|Claude\/GPT)\s+/i.test(label);
+}
+
+function mergeMissingGroupedWindows(primary, supplemental) {
+  const primaryWindows = Array.isArray(primary?.windows) ? primary.windows : [];
+  const supplementalWindows = Array.isArray(supplemental?.windows) ? supplemental.windows : [];
+  if (!primaryWindows.some(isNamedAntigravityGroupWindow) || !supplementalWindows.some(isNamedAntigravityGroupWindow)) {
+    return primary;
+  }
+  const presentKeys = new Set(
+    primaryWindows
+      .filter((window) => window && window.usedPercent !== null && window.showMeter !== false)
+      .map((window) => `${String(window.kind || '').toLowerCase()}:${String(window.label || '').trim().toLowerCase()}`)
+  );
+  const merged = [...primaryWindows];
+  let added = false;
+  for (const extra of supplementalWindows) {
+    if (!extra || !isNamedAntigravityGroupWindow(extra)) continue;
+    if (extra.usedPercent === null || extra.showMeter === false) continue;
+    const key = `${String(extra.kind || '').toLowerCase()}:${String(extra.label || '').trim().toLowerCase()}`;
+    if (presentKeys.has(key)) continue;
+    const placeholderIndex = merged.findIndex(
+      (window) => `${String(window?.kind || '').toLowerCase()}:${String(window?.label || '').trim().toLowerCase()}` === key
+    );
+    if (placeholderIndex >= 0) merged.splice(placeholderIndex, 1, extra);
+    else merged.push(extra);
+    presentKeys.add(key);
+    added = true;
+  }
+  if (!added) return primary;
+  const groupRank = (label) => (
+    String(label || '').startsWith('Gemini ') ? 0 : String(label || '').startsWith('Claude/GPT ') ? 1 : 2
+  );
+  const kindRank = (kind) => (kind === 'session' ? 0 : 1);
+  merged.sort((a, b) => groupRank(a.label) - groupRank(b.label) || kindRank(a.kind) - kindRank(b.kind));
+  return normalizeLimitProvider({
+    ...primary,
+    windows: merged
+  });
+}
+
 async function fetchAntigravityLimits(options = {}, deps = {}) {
   const nowMs = (deps.now || Date.now)();
   const probeFn = deps.antigravityProbe || antigravityProbe.probe;
@@ -143,7 +186,10 @@ async function fetchAntigravityLimits(options = {}, deps = {}) {
       const localHasGrouped = (local.windows || []).some((w) => typeof w.windowMinutes === 'number');
       const localIsHealthy = local.status === 'ok';
       if (localIsHealthy && (localHasGrouped || !existingHasGrouped)) {
-        providers.splice(duplicateIndex, 1, local);
+        const mergedLocal = localHasGrouped && existingHasGrouped
+          ? mergeMissingGroupedWindows(local, existing)
+          : local;
+        providers.splice(duplicateIndex, 1, mergedLocal);
       }
     } else {
       providers.unshift(local);
