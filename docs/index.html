@@ -1507,7 +1507,7 @@
 First, ask me one quick question to pick my setup mode:
 1. Desktop App only (fastest — download installer or run locally)
 2. Desktop App + Alerts (Telegram, Discord, Slack, Email, or Desktop notifications)
-3. Full 24/7 Cloud Setup (Desktop App + free Cloudflare Worker Hub + 24/7 alerts when PC is off + interactive Telegram bot with 1-tap inline buttons /status /plan /today /next /mute + Mobile Web Dashboard PWA)
+3. Full 24/7 Cloud Setup (Desktop App + free Cloudflare Worker Hub + 24/7 alerts when PC is off + interactive Telegram bot with 1-tap inline buttons /status /plan /clock /today /next /mute + Mobile Web Dashboard PWA + optional live /card.svg & /badge.svg)
 
 Then execute my chosen mode step by step:
 - Detect my OS (Windows/macOS/Linux) and check whether I want the pre-built release from https://github.com/Sushmoy-Nandi/QuotaPulse/releases/latest or to clone and run from source (requires Node.js >= 22.15.0: `git clone https://github.com/Sushmoy-Nandi/QuotaPulse.git && cd QuotaPulse && npm install && npm start`).
@@ -1562,12 +1562,13 @@ Then execute my chosen mode step by step:
           <article class="cap-card">
             <div>
               <h3>Interactive Telegram bot &amp; Mobile PWA</h3>
-              <p>Provider-branded alerts in 6 languages (including বাংলা). Exhausted alerts highlight your Best Available backup account alongside inline action buttons and a self-hosted Mobile Web Dashboard.</p>
+              <p>Provider-branded alerts in 6 languages (including বাংলা). Exhausted alerts highlight your Best Available backup account alongside inline action buttons, a calibrated Mobile Web Dashboard with 5-Hour Clock Optimizer &amp; AI Wrapped SVG export, and live <span class="mono">/card.svg</span> README badges.</p>
             </div>
             <div class="bot-sample" aria-label="Telegram bot commands">
               <div class="bot-commands">
                 <span class="cmd-token">/status</span>
                 <span class="cmd-token">/plan</span>
+                <span class="cmd-token">/clock</span>
                 <span class="cmd-token">/today</span>
                 <span class="cmd-token">/next</span>
                 <span class="cmd-token">/mute claude 2h</span>
@@ -1628,26 +1629,40 @@ Then execute my chosen mode step by step:
           <article class="cap-item">
             <span class="cap-index mono">01</span>
             <div>
-              <h3>24-hour reset timeline &amp; weekly insights</h3>
-              <p>See every upcoming quota reset across the next 24 hours, estimate USD saved from prompt caching, and track your peak coding hours without exporting data.</p>
+              <h3>In-widget Dashboard &amp; Copilot Power Tools</h3>
+              <p>Switch directly to the native <span class="mono">Dashboard</span> view inside the widget for 1-click <span class="kbd-group"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>H</kbd></span> Switch Handoff Capsules, 5-Hour Clock Optimizer, Git Commit &times; Token Profiler, and Monthly AI Wrapped SVG exports.</p>
             </div>
           </article>
           <article class="cap-item">
             <span class="cap-index mono">02</span>
             <div>
-              <h3>Global hotkey &amp; terminal CLI</h3>
-              <p>Press <span class="kbd-group"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Q</kbd></span> from any IDE to toggle the desktop widget, or run <span class="mono">quotapulse status</span> and <span class="mono">quotapulse plan</span> in your shell or tmux bar.</p>
+              <h3>Local read-only MCP server &amp; Runaway Guard</h3>
+              <p>Connect Antigravity, Claude Code, Codex, or Cursor via <span class="mono">quotapulse mcp</span> so agents check remaining quota and budget safety before big runs, backed by AFK burn-spike guardrails.</p>
             </div>
           </article>
           <article class="cap-item">
             <span class="cap-index mono">03</span>
             <div>
-              <h3>Hardened local-first security</h3>
-              <p>Credentials remain in your OS encrypted store. Hub requests block redirects, enforce DNS-level SSRF checks, rate-limit desktop bursts, and sanitize exported CSV cells.</p>
+              <h3>24-hour reset timeline &amp; live README SVG cards</h3>
+              <p>Track every reset across the next 24 hours, see prompt-cache savings, and publish privacy-safe <span class="mono">/card.svg</span> and <span class="mono">/badge.svg</span> stats from your Worker Hub with zero emails or hostnames.</p>
             </div>
           </article>
           <article class="cap-item">
             <span class="cap-index mono">04</span>
+            <div>
+              <h3>Global hotkeys &amp; terminal CLI</h3>
+              <p>Press <span class="kbd-group"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Q</kbd></span> from any IDE to toggle the widget, or run <span class="mono">quotapulse status</span>, <span class="mono">plan</span>, <span class="mono">clock</span>, <span class="mono">handoff</span>, <span class="mono">git-cost</span>, and <span class="mono">wrapped</span> in your shell.</p>
+            </div>
+          </article>
+          <article class="cap-item">
+            <span class="cap-index mono">05</span>
+            <div>
+              <h3>Hardened local-first security</h3>
+              <p>Credentials remain in your OS encrypted store. Hub requests block redirects, enforce DNS-level SSRF checks, scrub secrets from Handoff diffs, and sanitize exported CSV cells.</p>
+            </div>
+          </article>
+          <article class="cap-item">
+            <span class="cap-index mono">06</span>
             <div>
               <h3>Verified in-app updates</h3>
               <p>Direct GitHub Releases auto-updates across Windows, macOS, and Linux with SHA-512 feed verification, monotonic upgrade checks, and immutable release artifacts.</p>

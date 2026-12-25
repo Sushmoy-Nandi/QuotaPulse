@@ -44,7 +44,7 @@ Help me set up QuotaPulse (https://github.com/Sushmoy-Nandi/QuotaPulse) on my ma
 First, ask me one quick question to pick my setup mode:
 1. Desktop App only (fastest — download installer or run locally)
 2. Desktop App + Alerts (Telegram, Discord, Slack, Email, or Desktop notifications)
-3. Full 24/7 Cloud Setup (Desktop App + free Cloudflare Worker Hub + 24/7 alerts when PC is off + interactive Telegram bot /status /plan /today /next /mute + Mobile Web Dashboard PWA)
+3. Full 24/7 Cloud Setup (Desktop App + free Cloudflare Worker Hub + 24/7 alerts when PC is off + interactive Telegram bot /status /plan /clock /today /next /mute + Mobile Web Dashboard PWA + optional live GitHub README SVG cards /card.svg & /badge.svg)
 
 Then execute my chosen mode step by step:
 - Detect my OS (Windows/macOS/Linux) and check whether I want the pre-built release from https://github.com/Sushmoy-Nandi/QuotaPulse/releases/latest or to clone and run from source (requires Node.js >= 22.15.0: `git clone https://github.com/Sushmoy-Nandi/QuotaPulse.git && cd QuotaPulse && npm install && npm start`).
@@ -155,11 +155,17 @@ npx wrangler secret put TOKEN_MONITOR_TELEGRAM_BOT_TOKEN
 | `/unmute <provider\|all>` | Re-enable alerts for a specific provider or all providers |
 | `/help` | List all available commands |
 
-### Open the Mobile Web Dashboard (PWA)
+### Open the Mobile Web Dashboard (PWA) & Live GitHub README SVG Cards
 
-1. Open your Worker URL directly in Safari (iOS) or Chrome (Android): `https://<your-worker>.workers.dev/`
+1. Open your Worker URL directly in Safari (iOS), Chrome (Android), or any desktop browser: `https://<your-worker>.workers.dev/`
 2. Enter your **Shared Secret** once to sign in (stored locally in your browser; zero secrets are embedded in HTML).
-3. Tap **Share → Add to Home Screen** (iOS) or **Install app** (Android) for a standalone mobile quota dashboard with 30-second auto-refresh.
+3. Tap **Share → Add to Home Screen** (iOS) or **Install app** (Android) for a standalone dashboard featuring 30-second auto-refresh, side-by-side multi-account quota cards, **Zero-Downtime Shift Map**, **5-Hour Clock Optimizer**, **Monthly AI Coding Wrapped & README Card** (one-click SVG download + Markdown copy), **24h Reset Timeline**, **7-Day Usage Chart**, **Remote Controls** (Mute / Quiet Hours / Send Summary Now / Offline Alarm status), and **English / বাংলা** switching.
+4. *(Optional)* To embed live, privacy-scrubbed SVG cards in your GitHub profile README (zero emails, hostnames, or secrets), set `PUBLIC_STATS_ENABLED = "1"` under `[vars]` in `worker/wrangler.toml`, run `npx wrangler deploy`, and paste:
+
+```markdown
+![QuotaPulse](https://<your-worker>.workers.dev/card.svg?theme=dark)
+<!-- Also available: /card.svg?mode=wrapped&theme=dark and /badge.svg -->
+```
 
 ---
 
@@ -223,7 +229,7 @@ QuotaPulse ships with a quiet **Studio Graphite** dark theme, a monochrome **Obs
   - **Quiet Hours (DND):** Suppress or deliver alerts silently during your sleep window.
   - **Daily / Weekly Digest:** Scheduled usage & cost summary plus one-click **Send summary now**.
   - **Budget Alerts:** Daily and monthly USD caps with configurable warning percentages.
-- **Channels:** **Telegram** (with interactive `/status`, `/plan`, `/today`, `/next`, `/mute`, `/unmute` bot commands), **Discord & Slack** (auto-detected rich embeds), **Email** (SMTP or Resend/HTTP Email API), **Custom Webhooks**, and **Native Desktop Alerts**.
+- **Channels:** **Telegram** (with interactive `/status`, `/plan`, `/clock`, `/today`, `/next`, `/mute`, `/unmute` bot commands + inline **`⏰ Clock`** / **`🗓 Shift Plan`** buttons), **Discord & Slack** (auto-detected rich embeds), **Email** (SMTP or Resend/HTTP Email API), **Custom Webhooks**, and **Native Desktop Alerts**.
 - **Alert History Log:** Inspect the last 50 delivered alerts right inside Settings.
 
 ### Live Token, Cost & AI Tool Limits
@@ -234,13 +240,14 @@ QuotaPulse ships with a quiet **Studio Graphite** dark theme, a monochrome **Obs
 - **Edge Dock & Floating Bubble:** Slim auto-hiding screen-edge quota rail or collapsible desktop bubble with customizable items.
 - **Full Bangla (`বাংলা`) & 6-Language UI:** Switch seamlessly between English, Bangla, Traditional Chinese, Simplified Chinese, Korean, and Japanese.
 - **Terminal CLI & Global Hotkeys:** Press **`Ctrl+Shift+Q`** from any IDE to pop QuotaPulse open/closed, **`Ctrl+Shift+H`** to copy a sanitized **Switch Handoff Capsule**, or run `quotapulse status`, `quotapulse plan`, `quotapulse clock`, `quotapulse handoff`, `quotapulse git-cost`, `quotapulse mcp`, or `quotapulse wrapped` in your terminal / tmux / status bar.
-- **Copilot Power Tools (`v0.68.0`):**
+- **Copilot Power Tools & In-Widget Dashboard (`v0.68.x`):**
+  - **Native In-Widget Dashboard View:** Switch straight to **Dashboard** (`ড্যাশবোর্ড`) from the bottom-left view switcher dropdown — opens right inside the same desktop widget alongside `Home`, `Tools`, `Limits`, and `Trends` (with an optional **Open dashboard ↗** link for the wide full-window Heatmap & Trends view).
   - **Local Read-Only MCP Server (`quotapulse mcp`):** Lets AI coding agents (Antigravity, Claude Code, Codex, Cursor) check live quota, rotation plans, clock strategy, and budget safety before launching heavy tasks (`quotapulse mcp --print-config`).
   - **Runaway Loop / AFK Burn Guardrail:** Detects sudden rapid quota drops or token-burn spikes (with tighter AFK idle detection) and alerts before a stuck agent drains your session or weekly limit.
-  - **1-Click Switch Handoff Capsule (`Ctrl+Shift+H`):** Packages active Git branch, recent commits, changed files, bounded diff, and backup account recommendation into a sanitized continuation prompt (auto-excluding `.env`/`.pem`/`.key` files and redacting secret patterns).
-  - **Git Commit × Token Cost Profiler:** Correlates local Git commits with session token usage and flags File Churn Hotspots (`quotapulse git-cost` or Desktop Dashboard).
-  - **5-Hour Rolling Clock Optimizer:** Computes staggered window prime times across multiple accounts to unlock extra usable rolling cycles inside your workday (`/clock`, `quotapulse clock`, or Desktop Dashboard).
-  - **Live GitHub README SVG Cards & Monthly AI Wrapped:** Privacy-safe `/card.svg` (`?mode=pulse|wrapped&theme=dark|light`) and `/badge.svg` endpoints on your Worker Hub (gated by `PUBLIC_STATS_ENABLED=1`) plus one-click SVG export (`quotapulse wrapped`).
+  - **1-Click Switch Handoff Capsule (`Ctrl+Shift+H`):** Packages active Git branch, recent commits, changed files, bounded diff, and the highest-remaining backup account across all providers into a sanitized continuation prompt (auto-excluding `.env`/`.pem`/`.key` files and redacting secret patterns).
+  - **Git Commit × Token Cost Profiler:** Correlates local Git commits with session and daily token archives and flags File Churn Hotspots (`quotapulse git-cost` or in-widget **Dashboard**).
+  - **5-Hour Rolling Clock Optimizer:** Computes staggered window prime times across multiple accounts to unlock extra usable rolling cycles inside your workday (Telegram `/clock`, `quotapulse clock`, in-widget **Dashboard**, and Mobile PWA).
+  - **Live GitHub README SVG Cards & Monthly AI Wrapped:** Privacy-safe `/card.svg` (`?mode=pulse|wrapped&theme=dark|light`) and `/badge.svg` endpoints on your Worker Hub (gated by `PUBLIC_STATS_ENABLED=1`) plus one-click SVG export in Desktop, Mobile PWA, and CLI (`quotapulse wrapped`).
 - **Zero-Downtime Rotation Planner (Shift Map):** Plans an optimal multi-account rotation (`8h` / `12h` / `24h` horizon, `Light` / `Balanced` / `Heavy` intensity) across Desktop Dashboard, Compact Widget Limits tab, Mobile PWA, Telegram `/plan`, and CLI `quotapulse plan`.
 - **Next 24h Reset Timeline & Weekly Insights:** Visual 24-hour reset schedule, estimated USD saved via prompt caching, top 7-day tools/models, and a 24-hour Peak Coding Hours sparkline inside both Desktop Dashboard and Mobile PWA v2 (with English / বাংলা toggle and remote Mute / Quiet Hours / Digest controls).
 - **Local-first & private:** Credentials stay in the main-process OS credential store; raw conversation transcripts never leave your machine.
