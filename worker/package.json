@@ -1,7 +1,7 @@
 {
   "name": "quotapulse",
   "private": true,
-  "version": "0.68.2",
+  "version": "0.68.3",
   "description": "Cloudflare Worker deployment of the QuotaPulse hub.",
   "type": "module",
   "scripts": {
