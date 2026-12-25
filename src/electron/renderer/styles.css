@@ -4100,6 +4100,156 @@ html.is-windows .settings-panel select option {
   scrollbar-width: none;
 }
 .service-status-panel::-webkit-scrollbar { width: 0; height: 0; }
+.dashboard-panel {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  align-content: start;
+  gap: 10px;
+  overflow: hidden auto;
+  padding: 0 2px 4px 0;
+  scrollbar-width: none;
+}
+.dashboard-panel::-webkit-scrollbar { width: 0; height: 0; }
+.w-dash-card {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgb(var(--panel-rgb));
+  min-width: 0;
+}
+.w-dash-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.w-dash-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.w-dash-meta {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.w-dash-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.w-dash-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: rgba(var(--overlay-rgb), 0.05);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out);
+}
+.w-dash-btn:hover {
+  background: rgba(var(--overlay-rgb), 0.1);
+  border-color: rgba(var(--accent-rgb), 0.45);
+}
+.w-dash-btn.is-compact {
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+}
+.w-dash-selects {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.w-dash-select {
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: rgba(var(--overlay-rgb), 0.05);
+  color: var(--text);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.w-dash-gain {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.w-dash-gain strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+.w-dash-rows {
+  display: grid;
+  gap: 6px;
+}
+.w-dash-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  min-width: 0;
+}
+.w-dash-row-left {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.w-dash-row-right {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.w-dash-status {
+  font-size: 11px;
+  color: var(--accent);
+  line-height: 1.35;
+}
+.w-dash-status.is-error { color: var(--red); }
+.w-dash-footer-btn {
+  width: 100%;
+  min-height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+.w-dash-footer-btn:hover {
+  background: rgba(var(--overlay-rgb), 0.05);
+  color: var(--text);
+}
 .service-status-row {
   display: grid;
   width: 100%;
@@ -5520,6 +5670,7 @@ html.is-windows .limit-live-badge {
   gap: 2px;
   padding: 4px;
   overflow: hidden auto;
+  scrollbar-width: none;
   transform-origin: left bottom;
   border: 1px solid var(--line-strong);
   border-radius: 10px;
@@ -5535,6 +5686,7 @@ html.is-windows .limit-live-badge {
     visibility 0s linear 0s;
   will-change: opacity, transform;
 }
+.view-switcher-menu::-webkit-scrollbar { width: 0; height: 0; }
 .view-switcher-menu.hidden {
   /* Animates out rather than disappearing, so it must keep its box. Higher
      specificity than the blanket `.hidden`, and matching weight to beat it. */
@@ -5550,7 +5702,7 @@ html.is-windows .limit-live-badge {
   display: grid;
   width: 100%;
   min-width: 0;
-  height: 28px;
+  height: 26px;
   grid-template-columns: 16px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
@@ -5579,26 +5731,6 @@ html.is-windows .limit-live-badge {
   line-height: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.view-switcher-menu-divider {
-  height: 1px;
-  margin: 3px 6px;
-  background: var(--line);
-}
-.view-switcher-menu-item.view-switcher-menu-action {
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-  color: var(--text);
-}
-.view-switcher-menu-ext {
-  font-size: 10px;
-  line-height: 1;
-  color: var(--muted);
-  opacity: 0.75;
-}
-.view-switcher-menu-item.view-switcher-menu-action:hover .view-switcher-menu-ext,
-.view-switcher-menu-item.view-switcher-menu-action:focus-visible .view-switcher-menu-ext {
-  color: var(--accent);
-  opacity: 1;
 }
 /* On Liquid Glass the controls sit straight on the AppKit surface, so they read
    as lensed edges of that one sheet rather than slabs stacked on it: capsule
@@ -5882,7 +6014,8 @@ html.native-liquid-glass .view-switcher-menu-item { border-radius: 9px; }
   .limits-panel,
   .home-panel,
   .service-status-panel,
-  .trends-panel { display: none; }
+  .trends-panel,
+  .dashboard-panel { display: none; }
 }
 @media (max-height: 200px) {
   .shell { gap: 8px; padding: 12px 14px; }

@@ -235,10 +235,11 @@ const VIEW_DISPLAY_OPTIONS = [
   { id: 'project', labelKey: 'views.project' },
   { id: 'session', labelKey: 'views.session' },
   { id: 'limits', labelKey: 'views.limits' },
-  { id: 'trends', labelKey: 'views.trends' }
+  { id: 'trends', labelKey: 'views.trends' },
+  { id: 'dashboard', labelKey: 'views.dashboard' }
 ];
 const viewPeriodValues = new Set(['today', 'month', 'week', 'last7', 'last30', 'allTime']);
-const viewBreakdownValues = new Set(['home', ...baseBreakdownOrder, 'status', 'limits', 'trends']);
+const viewBreakdownValues = new Set(['home', ...baseBreakdownOrder, 'status', 'limits', 'trends', 'dashboard']);
 const HOME_MODULE_OPTIONS = [
   { id: 'limits', labelKey: 'home.limits', viewId: 'limits' },
   { id: 'tool', labelKey: 'home.tools', viewId: 'tool' },
@@ -285,7 +286,7 @@ function normalizeInitialViewValue(value, allowed, fallback) {
   return allowed.has(raw) ? raw : fallback;
 }
 
-const state = { period: normalizeInitialViewValue(initialViewState.period, viewPeriodValues, 'today'), appUpdate: null, breakdown: normalizeInitialViewValue(initialViewState.breakdown, viewBreakdownValues, 'home'), viewSwitcherOpen: false, viewSwitcherHasOpened: false, limitDetailTooltipHasOpened: false, limitDetailTooltipActive: false, limitDetailTooltipRenderPending: false, settings: null, windowVisible: new URLSearchParams(window.location.search).get('windowHidden') !== '1', stats: null, homeHistory: null, homeHistoryBusy: false, homeHistoryRequested: false, homeHistorySignature: '', homeHistoryRetries: 0, homeHistoryRetryTimer: null, homeActivityScrollLeft: null, homeActivityFollowEnd: true, homeActivityResizeObserver: null, serviceStatus: null, serviceStatusBusy: false, serviceProvidersExpanded: false, trendSettingsExpanded: false, trendsActivating: false, homeSettingsExpanded: false, homeLimitSettingsExpanded: false, limitProviderSettingsExpanded: '', clientHealthExpanded: '', clientSources: clientSourceCacheApi.createClientSourceCache(), clientSourcesKey: '', clientSourcesRequest: 0, subscriptionEditingId: '', subscriptionTopUps: [], subscriptionFormBase: null, subscriptionEditorTransitionId: 0, serviceStatusTicker: null, refreshTimer: null, refreshBusy: false, refreshFeedbackTimer: null, currentTotal: 0, rowSignature: '', streamConnected: false, streamFailure: null, mode: 'idle', appInfo: null, systemDarkUi: false, tokscaleStatus: null, tokscaleCheck: null, tokscaleBusy: false, hubInfo: null, hubBuildStatus: null, cursorAccount: { status: null, error: '' }, cursorAccountExpanded: false, codexAccountExpanded: false, codexAccountError: '', codexSignInBusy: false, codexSignInFlowId: '', codexLoginUrl: '', codexLoginStatus: '', codexLoginOutput: '', codexWorkspaceChoices: [], codexWorkspaceId: '', codexActiveAccount: null, codexPendingActiveAccount: null, codexPendingActiveAccountUntil: 0, codexPendingActiveAccountTimer: null, customPricingExpanded: false, claudeAccountExpanded: false, claudePendingCheckSince: 0, opencodeProfileCount: 0, opencodeCookieExpanded: false, openrouterProfileCount: 0, openrouterAccountExpanded: false, thirdPartyProfileCount: 0, thirdPartyAccountExpanded: false, deepseekAccountExpanded: false, deepseekPendingCheckSince: 0, minimaxAccountExpanded: false, minimaxPendingCheckSince: 0, factoryAccountExpanded: false, factoryPendingCheckSince: 0, clineAccountExpanded: false, clinePendingCheckSince: 0, zaiAccountExpanded: false, zaiPendingCheckSince: 0, zaiteamAccountExpanded: false, zaiteamPendingCheckSince: 0, volcengineAccountExpanded: false, volcenginePendingCheckSince: 0, volcengineAgentExpanded: false, qoderAccountExpanded: false, qoderPendingCheckSince: 0, kimiAccountExpanded: false, kimiPendingCheckSince: 0, ollamaAccountExpanded: false, ollamaPendingCheckSince: 0, mimoAccountExpanded: false, mimoAccountError: '', antigravityAccountExpanded: false, antigravityAccountError: '', antigravitySignInBusy: false, copilotAccountExpanded: false, copilotManualExpanded: false, copilotPendingCheckSince: 0, copilotSignInBusy: false, copilotSignInCancelable: false, copilotSignInFlowId: '', copilotAuthorizeMessage: '', copilotLoginStatus: '', copilotErrorMessage: '', floatingBubble: initialFloatingBubble, suppressInitialNumberAnimation: window.__TOKEN_MONITOR_SUPPRESS_INITIAL_NUMBER_ANIMATION__ === true, openSession: null, detailSort: 'time', recordingWindowShortcut: false, windowShortcutInvalid: false, toolSearchQuery: '', limitProviderSearchQuery: '', accountPanelMessages: {} };
+const state = { period: normalizeInitialViewValue(initialViewState.period, viewPeriodValues, 'today'), appUpdate: null, breakdown: normalizeInitialViewValue(initialViewState.breakdown, viewBreakdownValues, 'home'), viewSwitcherOpen: false, viewSwitcherHasOpened: false, limitDetailTooltipHasOpened: false, limitDetailTooltipActive: false, limitDetailTooltipRenderPending: false, settings: null, windowVisible: new URLSearchParams(window.location.search).get('windowHidden') !== '1', stats: null, homeHistory: null, homeHistoryBusy: false, homeHistoryRequested: false, homeHistorySignature: '', homeHistoryRetries: 0, homeHistoryRetryTimer: null, homeActivityScrollLeft: null, homeActivityFollowEnd: true, homeActivityResizeObserver: null, serviceStatus: null, serviceStatusBusy: false, serviceProvidersExpanded: false, trendSettingsExpanded: false, trendsActivating: false, homeSettingsExpanded: false, homeLimitSettingsExpanded: false, limitProviderSettingsExpanded: '', clientHealthExpanded: '', clientSources: clientSourceCacheApi.createClientSourceCache(), clientSourcesKey: '', clientSourcesRequest: 0, subscriptionEditingId: '', subscriptionTopUps: [], subscriptionFormBase: null, subscriptionEditorTransitionId: 0, serviceStatusTicker: null, refreshTimer: null, refreshBusy: false, refreshFeedbackTimer: null, currentTotal: 0, rowSignature: '', streamConnected: false, streamFailure: null, mode: 'idle', appInfo: null, systemDarkUi: false, tokscaleStatus: null, tokscaleCheck: null, tokscaleBusy: false, hubInfo: null, hubBuildStatus: null, cursorAccount: { status: null, error: '' }, cursorAccountExpanded: false, codexAccountExpanded: false, codexAccountError: '', codexSignInBusy: false, codexSignInFlowId: '', codexLoginUrl: '', codexLoginStatus: '', codexLoginOutput: '', codexWorkspaceChoices: [], codexWorkspaceId: '', codexActiveAccount: null, codexPendingActiveAccount: null, codexPendingActiveAccountUntil: 0, codexPendingActiveAccountTimer: null, customPricingExpanded: false, claudeAccountExpanded: false, claudePendingCheckSince: 0, opencodeProfileCount: 0, opencodeCookieExpanded: false, openrouterProfileCount: 0, openrouterAccountExpanded: false, thirdPartyProfileCount: 0, thirdPartyAccountExpanded: false, deepseekAccountExpanded: false, deepseekPendingCheckSince: 0, minimaxAccountExpanded: false, minimaxPendingCheckSince: 0, factoryAccountExpanded: false, factoryPendingCheckSince: 0, clineAccountExpanded: false, clinePendingCheckSince: 0, zaiAccountExpanded: false, zaiPendingCheckSince: 0, zaiteamAccountExpanded: false, zaiteamPendingCheckSince: 0, volcengineAccountExpanded: false, volcenginePendingCheckSince: 0, volcengineAgentExpanded: false, qoderAccountExpanded: false, qoderPendingCheckSince: 0, kimiAccountExpanded: false, kimiPendingCheckSince: 0, ollamaAccountExpanded: false, ollamaPendingCheckSince: 0, mimoAccountExpanded: false, mimoAccountError: '', antigravityAccountExpanded: false, antigravityAccountError: '', antigravitySignInBusy: false, copilotAccountExpanded: false, copilotManualExpanded: false, copilotPendingCheckSince: 0, copilotSignInBusy: false, copilotSignInCancelable: false, copilotSignInFlowId: '', copilotAuthorizeMessage: '', copilotLoginStatus: '', copilotErrorMessage: '', floatingBubble: initialFloatingBubble, suppressInitialNumberAnimation: window.__TOKEN_MONITOR_SUPPRESS_INITIAL_NUMBER_ANIMATION__ === true, openSession: null, detailSort: 'time', recordingWindowShortcut: false, windowShortcutInvalid: false, toolSearchQuery: '', limitProviderSearchQuery: '', accountPanelMessages: {}, dashboardClockStart: 10, dashboardClockEnd: 24, dashboardStatusText: '', dashboardStatusError: false, dashboardClockData: null, dashboardGitData: null, dashboardBusy: false };
 state.devinAccountExpanded = false;
 state.devinPendingCheckSince = 0;
 state.zedAccountExpanded = false;
@@ -364,7 +365,7 @@ let viewSwitcherLongPressTimer = null;
 let viewSwitcherLongPressTriggered = false;
 let viewSwitcherHoverCloseTimer = null;
 const els = {
-  shell: document.querySelector('.shell'), status: document.getElementById('status'), liveDot: document.getElementById('liveDot'), tokenRateReveal: document.getElementById('tokenRateReveal'), liveTokenRate: document.getElementById('liveTokenRate'), liveTokenRateValue: document.getElementById('liveTokenRateValue'), totalTokens: document.getElementById('totalTokens'), totalTokensCompact: document.getElementById('totalTokensCompact'), cost: document.getElementById('cost'), homePanel: document.getElementById('homePanel'), breakdown: document.getElementById('breakdown'), sessionPagerHost: document.getElementById('sessionPagerHost'), serviceStatusPanel: document.getElementById('serviceStatusPanel'), rotationPlannerPanel: document.getElementById('rotationPlannerPanel'), limitsPanel: document.getElementById('limitsPanel'), trendsPanel: document.getElementById('trendsPanel'), viewSwitcher: document.getElementById('viewSwitcher'), pinButton: document.getElementById('pinButton'), utilityActions: document.getElementById('utilityActions'), settingsButton: document.getElementById('settingsButton'), settingsPanel: document.getElementById('settingsPanel'), languageInput: document.getElementById('languageInput'), currencyInput: document.getElementById('currencyInput'), currencyRateRow: document.getElementById('currencyRateRow'), currencyRateModeAuto: document.getElementById('currencyRateModeAuto'), currencyRateModeManual: document.getElementById('currencyRateModeManual'), currencyRateManualField: document.getElementById('currencyRateManualField'), currencyRateOverrideInput: document.getElementById('currencyRateOverrideInput'), currencyRateStatus: document.getElementById('currencyRateStatus'), hubUrlInput: document.getElementById('hubUrlInput'), secretInput: document.getElementById('secretInput'), deviceIdInput: document.getElementById('deviceIdInput'), limitProviderCheckboxes: document.getElementById('limitProviderCheckboxes'), limitsRefreshInput: document.getElementById('limitsRefreshInput'), limitsRefreshAdaptiveNote: document.getElementById('limitsRefreshAdaptiveNote'), showLimitSourceInput: document.getElementById('showLimitSourceInput'), maskLimitAccountEmailsInput: document.getElementById('maskLimitAccountEmailsInput'), showLimitUsedInputs: Array.from(document.querySelectorAll('input[name="showLimitUsed"]')), liveDotInput: document.getElementById('liveDotInput'), toolIconsInput: document.getElementById('toolIconsInput'), floatingBubbleInput: document.getElementById('floatingBubbleInput'), floatingBubbleTriggerInputs: Array.from(document.querySelectorAll('input[name="floatingBubbleTrigger"]')), floatingBubbleTriggerRow: document.getElementById('floatingBubbleTriggerRow'), floatingBubbleContentInput: document.getElementById('floatingBubbleContentInput'), floatingBubbleContentRow: document.getElementById('floatingBubbleContentRow'), floatingBubbleComposer: document.getElementById('floatingBubbleComposer'), floatingBubbleContent: document.getElementById('floatingBubbleContent'), discordRpcInput: document.getElementById('discordRpcInput'), windowBehaviorInput: document.getElementById('windowBehaviorInput'), keepAboveTaskbarInput: document.getElementById('keepAboveTaskbarInput'), keepAboveTaskbarRow: document.getElementById('keepAboveTaskbarRow'), showTrayIconInput: document.getElementById('showTrayIconInput'), showTrayProviderBadgeInput: document.getElementById('showTrayProviderBadgeInput'), hideAppIconInput: document.getElementById('hideAppIconInput'), hideAppIconRow: document.getElementById('hideAppIconRow'), hideAppIconOptions: document.getElementById('hideAppIconOptions'), trayModeInput: document.getElementById('trayModeInput'), trayContentInput: document.getElementById('trayContentInput'), trayComposer: document.getElementById('trayComposer'), windowToggleShortcutValue: document.getElementById('windowToggleShortcutValue'), windowToggleShortcutClearButton: document.getElementById('windowToggleShortcutClearButton'), windowToggleShortcutNote: document.getElementById('windowToggleShortcutNote'), glassInput: document.getElementById('glassInput'), blurInput: document.getElementById('blurInput'), zoomInput: document.getElementById('zoomInput'), resetGlassButton: document.getElementById('resetGlassButton'), resetDepthButton: document.getElementById('resetDepthButton'), resetZoomButton: document.getElementById('resetZoomButton'), saveSettingsButton: document.getElementById('saveSettingsButton'), clientDisplayList: document.getElementById('clientDisplayList'), wslScanInput: document.getElementById('wslScanInput'), wslScanRow: document.getElementById('wslScanRow'), wslPanel: document.getElementById('wslPanel'), openConfigButton: document.getElementById('openConfigButton'), exportAutoInput: document.getElementById('exportAutoInput'), exportAutoDetails: document.getElementById('exportAutoDetails'), exportAutoStatus: document.getElementById('exportAutoStatus'), exportDirLabel: document.getElementById('exportDirLabel'), exportPickDirButton: document.getElementById('exportPickDirButton'), exportIntervalInput: document.getElementById('exportIntervalInput'), exportNowButton: document.getElementById('exportNowButton'), refreshButton: document.getElementById('refreshButton'), minButton: document.getElementById('minButton'), closeButton: document.getElementById('closeButton'), floatingBubbleTab: document.getElementById('floatingBubbleTab'),
+  shell: document.querySelector('.shell'), status: document.getElementById('status'), liveDot: document.getElementById('liveDot'), tokenRateReveal: document.getElementById('tokenRateReveal'), liveTokenRate: document.getElementById('liveTokenRate'), liveTokenRateValue: document.getElementById('liveTokenRateValue'), totalTokens: document.getElementById('totalTokens'), totalTokensCompact: document.getElementById('totalTokensCompact'), cost: document.getElementById('cost'), homePanel: document.getElementById('homePanel'), breakdown: document.getElementById('breakdown'), sessionPagerHost: document.getElementById('sessionPagerHost'), serviceStatusPanel: document.getElementById('serviceStatusPanel'), rotationPlannerPanel: document.getElementById('rotationPlannerPanel'), limitsPanel: document.getElementById('limitsPanel'), trendsPanel: document.getElementById('trendsPanel'), dashboardPanel: document.getElementById('dashboardPanel'), viewSwitcher: document.getElementById('viewSwitcher'), pinButton: document.getElementById('pinButton'), utilityActions: document.getElementById('utilityActions'), settingsButton: document.getElementById('settingsButton'), settingsPanel: document.getElementById('settingsPanel'), languageInput: document.getElementById('languageInput'), currencyInput: document.getElementById('currencyInput'), currencyRateRow: document.getElementById('currencyRateRow'), currencyRateModeAuto: document.getElementById('currencyRateModeAuto'), currencyRateModeManual: document.getElementById('currencyRateModeManual'), currencyRateManualField: document.getElementById('currencyRateManualField'), currencyRateOverrideInput: document.getElementById('currencyRateOverrideInput'), currencyRateStatus: document.getElementById('currencyRateStatus'), hubUrlInput: document.getElementById('hubUrlInput'), secretInput: document.getElementById('secretInput'), deviceIdInput: document.getElementById('deviceIdInput'), limitProviderCheckboxes: document.getElementById('limitProviderCheckboxes'), limitsRefreshInput: document.getElementById('limitsRefreshInput'), limitsRefreshAdaptiveNote: document.getElementById('limitsRefreshAdaptiveNote'), showLimitSourceInput: document.getElementById('showLimitSourceInput'), maskLimitAccountEmailsInput: document.getElementById('maskLimitAccountEmailsInput'), showLimitUsedInputs: Array.from(document.querySelectorAll('input[name="showLimitUsed"]')), liveDotInput: document.getElementById('liveDotInput'), toolIconsInput: document.getElementById('toolIconsInput'), floatingBubbleInput: document.getElementById('floatingBubbleInput'), floatingBubbleTriggerInputs: Array.from(document.querySelectorAll('input[name="floatingBubbleTrigger"]')), floatingBubbleTriggerRow: document.getElementById('floatingBubbleTriggerRow'), floatingBubbleContentInput: document.getElementById('floatingBubbleContentInput'), floatingBubbleContentRow: document.getElementById('floatingBubbleContentRow'), floatingBubbleComposer: document.getElementById('floatingBubbleComposer'), floatingBubbleContent: document.getElementById('floatingBubbleContent'), discordRpcInput: document.getElementById('discordRpcInput'), windowBehaviorInput: document.getElementById('windowBehaviorInput'), keepAboveTaskbarInput: document.getElementById('keepAboveTaskbarInput'), keepAboveTaskbarRow: document.getElementById('keepAboveTaskbarRow'), showTrayIconInput: document.getElementById('showTrayIconInput'), showTrayProviderBadgeInput: document.getElementById('showTrayProviderBadgeInput'), hideAppIconInput: document.getElementById('hideAppIconInput'), hideAppIconRow: document.getElementById('hideAppIconRow'), hideAppIconOptions: document.getElementById('hideAppIconOptions'), trayModeInput: document.getElementById('trayModeInput'), trayContentInput: document.getElementById('trayContentInput'), trayComposer: document.getElementById('trayComposer'), windowToggleShortcutValue: document.getElementById('windowToggleShortcutValue'), windowToggleShortcutClearButton: document.getElementById('windowToggleShortcutClearButton'), windowToggleShortcutNote: document.getElementById('windowToggleShortcutNote'), glassInput: document.getElementById('glassInput'), blurInput: document.getElementById('blurInput'), zoomInput: document.getElementById('zoomInput'), resetGlassButton: document.getElementById('resetGlassButton'), resetDepthButton: document.getElementById('resetDepthButton'), resetZoomButton: document.getElementById('resetZoomButton'), saveSettingsButton: document.getElementById('saveSettingsButton'), clientDisplayList: document.getElementById('clientDisplayList'), wslScanInput: document.getElementById('wslScanInput'), wslScanRow: document.getElementById('wslScanRow'), wslPanel: document.getElementById('wslPanel'), openConfigButton: document.getElementById('openConfigButton'), exportAutoInput: document.getElementById('exportAutoInput'), exportAutoDetails: document.getElementById('exportAutoDetails'), exportAutoStatus: document.getElementById('exportAutoStatus'), exportDirLabel: document.getElementById('exportDirLabel'), exportPickDirButton: document.getElementById('exportPickDirButton'), exportIntervalInput: document.getElementById('exportIntervalInput'), exportNowButton: document.getElementById('exportNowButton'), refreshButton: document.getElementById('refreshButton'), minButton: document.getElementById('minButton'), closeButton: document.getElementById('closeButton'), floatingBubbleTab: document.getElementById('floatingBubbleTab'),
   subscriptionList: document.getElementById('subscriptionList'), subscriptionAddForm: document.getElementById('subscriptionAddForm'), subscriptionAddToggle: document.getElementById('subscriptionAddToggle'), subscriptionAddDetails: document.getElementById('subscriptionAddDetails'), subscriptionProviderInput: document.getElementById('subscriptionProviderInput'), subscriptionAccountInput: document.getElementById('subscriptionAccountInput'), subscriptionPlanNameInput: document.getElementById('subscriptionPlanNameInput'), subscriptionAmountInput: document.getElementById('subscriptionAmountInput'), subscriptionCurrencyInput: document.getElementById('subscriptionCurrencyInput'), subscriptionIntervalCountInput: document.getElementById('subscriptionIntervalCountInput'), subscriptionIntervalInput: document.getElementById('subscriptionIntervalInput'), subscriptionStartDateInput: document.getElementById('subscriptionStartDateInput'), subscriptionAutoRenewInput: document.getElementById('subscriptionAutoRenewInput'), subscriptionNextRenewalInput: document.getElementById('subscriptionNextRenewalInput'), subscriptionNote: document.getElementById('subscriptionNote'), subscriptionOrphanNotice: document.getElementById('subscriptionOrphanNotice'), subscriptionOrphanText: document.getElementById('subscriptionOrphanText'), subscriptionOrphanAdopt: document.getElementById('subscriptionOrphanAdopt'), subscriptionOrphanDiscard: document.getElementById('subscriptionOrphanDiscard'), subscriptionSyncError: document.getElementById('subscriptionSyncError'), subscriptionNextRenewalLabel: document.getElementById('subscriptionNextRenewalLabel'), subscriptionNextRenewalNote: document.getElementById('subscriptionNextRenewalNote'), subscriptionSubmit: document.getElementById('subscriptionSubmit'), subscriptionCancelEdit: document.getElementById('subscriptionCancelEdit'), subscriptionTotalRow: document.getElementById('subscriptionTotalRow'), subscriptionErrorMessage: document.getElementById('subscriptionErrorMessage'), subscriptionPlanFields: document.getElementById('subscriptionPlanFields'), subscriptionTopUpFields: document.getElementById('subscriptionTopUpFields'), subscriptionTopUpList: document.getElementById('subscriptionTopUpList'), subscriptionTopUpDateInput: document.getElementById('subscriptionTopUpDateInput'), subscriptionTopUpAmountInput: document.getElementById('subscriptionTopUpAmountInput'), subscriptionTopUpAddButton: document.getElementById('subscriptionTopUpAddButton'), subscriptionAmountRow: document.getElementById('subscriptionAmountRow'), subscriptionTopUpHeadingRow: document.getElementById('subscriptionTopUpHeadingRow'), subscriptionKindInputs: [...document.querySelectorAll('input[name="subscriptionKind"]')]
 };
 Object.assign(els, {
@@ -3005,7 +3006,7 @@ function effectiveViewDisplayOrderValue() {
 }
 
 function availableBreakdownIds() {
-  const order = ['home', baseBreakdownOrder[0], 'status', 'trends', ...baseBreakdownOrder.slice(1)];
+  const order = ['home', baseBreakdownOrder[0], 'status', 'trends', 'dashboard', ...baseBreakdownOrder.slice(1)];
   let available = state.settings?.historyEnabled === false ? order.filter((id) => id !== 'trends') : order;
   if (state.settings?.projectsEnabled === false) available = available.filter((id) => id !== 'project');
   return limitViewAvailable() ? [...available, 'limits'] : available;
@@ -5548,6 +5549,7 @@ function hidePeriodContentForMessage(message) {
   els.rotationPlannerPanel?.classList.add('hidden');
   els.limitsPanel.classList.add('hidden');
   els.trendsPanel.classList.add('hidden');
+  els.dashboardPanel?.classList.add('hidden');
   els.sessionDetail.classList.add('hidden');
   els.sessionDetailHead.classList.add('hidden');
   renderSessionPager(null);
@@ -5754,37 +5756,6 @@ function renderViewSwitcher({ focusMenu = false, focusDisclosure = false } = {})
       else renderBreakdownChange(id);
     });
     menu.append(item);
-  }
-  if (typeof window.tokenMonitor?.openDashboard === 'function') {
-    const divider = document.createElement('div');
-    divider.className = 'view-switcher-menu-divider';
-    divider.setAttribute('role', 'separator');
-    menu.append(divider);
-
-    const dashItem = document.createElement('button');
-    dashItem.type = 'button';
-    dashItem.className = 'view-switcher-menu-item view-switcher-menu-action';
-    dashItem.dataset.action = 'open-dashboard';
-    dashItem.setAttribute('role', 'menuitem');
-    dashItem.title = t('trends.open');
-    dashItem.setAttribute('aria-label', t('trends.open'));
-    dashItem.tabIndex = -1;
-    dashItem.append(viewSwitcherIcon('dashboard'));
-    const dashLabel = document.createElement('span');
-    dashLabel.className = 'view-switcher-menu-label';
-    dashLabel.textContent = t('views.dashboard');
-    dashItem.append(dashLabel);
-    const dashExt = document.createElement('span');
-    dashExt.className = 'view-switcher-menu-ext';
-    dashExt.setAttribute('aria-hidden', 'true');
-    dashExt.textContent = '↗';
-    dashItem.append(dashExt);
-    dashItem.addEventListener('click', () => {
-      state.viewSwitcherOpen = false;
-      updateViewSwitcherOpenState();
-      window.tokenMonitor.openDashboard();
-    });
-    menu.append(dashItem);
   }
   menu.addEventListener('keydown', (event) => {
     const items = Array.from(menu.querySelectorAll('.view-switcher-menu-item'));
@@ -6647,6 +6618,7 @@ function render() {
     els.breakdown.classList.add('hidden');
     els.serviceStatusPanel?.classList.add('hidden');
     els.trendsPanel.classList.add('hidden');
+    els.dashboardPanel?.classList.add('hidden');
     els.rotationPlannerPanel?.classList.add('hidden');
     els.limitsPanel.classList.add('hidden');
     els.homePanel.classList.remove('hidden');
@@ -6656,6 +6628,7 @@ function render() {
     els.breakdown.classList.add('hidden');
     els.serviceStatusPanel?.classList.add('hidden');
     els.trendsPanel.classList.add('hidden');
+    els.dashboardPanel?.classList.add('hidden');
     els.limitsPanel.classList.remove('hidden');
     maybeFetchCodexResetForecast();
     renderLimits();
@@ -6665,14 +6638,25 @@ function render() {
     els.rotationPlannerPanel?.classList.add('hidden');
     els.limitsPanel.classList.add('hidden');
     els.serviceStatusPanel?.classList.add('hidden');
+    els.dashboardPanel?.classList.add('hidden');
     els.trendsPanel.classList.remove('hidden');
     renderTrends();
+  } else if (state.breakdown === 'dashboard') {
+    els.homePanel.classList.add('hidden');
+    els.breakdown.classList.add('hidden');
+    els.rotationPlannerPanel?.classList.add('hidden');
+    els.limitsPanel.classList.add('hidden');
+    els.serviceStatusPanel?.classList.add('hidden');
+    els.trendsPanel.classList.add('hidden');
+    els.dashboardPanel?.classList.remove('hidden');
+    void renderDashboardView();
   } else if (state.breakdown === 'status') {
     els.homePanel.classList.add('hidden');
     els.breakdown.classList.add('hidden');
     els.rotationPlannerPanel?.classList.add('hidden');
     els.limitsPanel.classList.add('hidden');
     els.trendsPanel.classList.add('hidden');
+    els.dashboardPanel?.classList.add('hidden');
     els.serviceStatusPanel?.classList.remove('hidden');
     renderServiceStatus();
   } else if (state.openSession) {
@@ -6682,6 +6666,7 @@ function render() {
     els.limitsPanel.classList.add('hidden');
     els.serviceStatusPanel?.classList.add('hidden');
     els.trendsPanel.classList.add('hidden');
+    els.dashboardPanel?.classList.add('hidden');
     els.homePanel.classList.add('hidden');
     els.breakdown.classList.add('hidden');
     if (state.openSession.kind === 'background-review-group') {
@@ -6700,6 +6685,7 @@ function render() {
     els.limitsPanel.classList.add('hidden');
     els.serviceStatusPanel?.classList.add('hidden');
     els.trendsPanel.classList.add('hidden');
+    els.dashboardPanel?.classList.add('hidden');
     els.breakdown.classList.remove('hidden');
     const rows = rowsForPeriod(period);
     let incompleteHint = '';
@@ -6715,6 +6701,204 @@ function render() {
   // Tell main the window has painted real content (not the static "0" defaults),
   // so a recreated window can stay hidden until it's populated. See loadWindowFile.
   signalContentReady();
+}
+
+function renderDashboardViewDom() {
+  if (!els.dashboardPanel) return;
+  const frag = document.createDocumentFragment();
+  const makeEl = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  };
+
+  // Card 1: Copilot Power Tools actions
+  const actionsCard = makeEl('section', 'w-dash-card');
+  const actionsHead = makeEl('div', 'w-dash-head');
+  actionsHead.append(
+    makeEl('span', 'w-dash-title', 'Copilot Power Tools'),
+    makeEl('span', 'w-dash-meta', 'Ctrl+Shift+H')
+  );
+  actionsCard.append(actionsHead);
+
+  const btnRow = makeEl('div', 'w-dash-actions');
+  const handoffBtn = makeEl('button', 'w-dash-btn', 'Handoff');
+  handoffBtn.type = 'button';
+  handoffBtn.title = 'Copy Handoff Capsule (Ctrl+Shift+H)';
+  handoffBtn.addEventListener('click', async () => {
+    if (!window.tokenMonitor?.tools?.copyHandoffCapsule) return;
+    const res = await window.tokenMonitor.tools.copyHandoffCapsule({ copy: true });
+    state.dashboardStatusError = !res?.ok;
+    state.dashboardStatusText = res?.ok
+      ? `Copied Handoff Capsule for ${res.workspace} (${res.changedFileCount} files)`
+      : 'Could not build Handoff Capsule';
+    renderDashboardViewDom();
+  });
+
+  const mcpBtn = makeEl('button', 'w-dash-btn', 'MCP JSON');
+  mcpBtn.type = 'button';
+  mcpBtn.title = 'Copy MCP Server Config';
+  mcpBtn.addEventListener('click', async () => {
+    if (!window.tokenMonitor?.tools?.getMcpConfig) return;
+    const res = await window.tokenMonitor.tools.getMcpConfig({ copy: true });
+    state.dashboardStatusError = !res?.ok;
+    state.dashboardStatusText = res?.ok ? 'Copied MCP config for Cursor / Claude / Antigravity' : 'Could not copy MCP config';
+    renderDashboardViewDom();
+  });
+
+  const wrappedBtn = makeEl('button', 'w-dash-btn', 'Wrapped SVG');
+  wrappedBtn.type = 'button';
+  wrappedBtn.title = 'Save Monthly AI Wrapped SVG';
+  wrappedBtn.addEventListener('click', async () => {
+    if (!window.tokenMonitor?.tools?.generateWrappedSvg) return;
+    const theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+    const res = await window.tokenMonitor.tools.generateWrappedSvg({ theme, save: true });
+    if (res?.canceled) return;
+    state.dashboardStatusError = !res?.ok;
+    state.dashboardStatusText = res?.ok ? 'Saved Monthly Wrapped SVG' : 'Could not save Wrapped SVG';
+    renderDashboardViewDom();
+  });
+
+  btnRow.append(handoffBtn, mcpBtn, wrappedBtn);
+  actionsCard.append(btnRow);
+  if (state.dashboardStatusText) {
+    actionsCard.append(makeEl('div', `w-dash-status${state.dashboardStatusError ? ' is-error' : ''}`, state.dashboardStatusText));
+  }
+  frag.append(actionsCard);
+
+  // Card 2: 5-Hour Clock Optimizer
+  const clockCard = makeEl('section', 'w-dash-card');
+  const clockHead = makeEl('div', 'w-dash-head');
+  clockHead.append(makeEl('span', 'w-dash-title', '5-Hour Clock Optimizer'));
+  const selects = makeEl('div', 'w-dash-selects');
+  const buildSelect = (options, currentVal, onChange) => {
+    const sel = makeEl('select', 'w-dash-select');
+    for (const [val, label] of options) {
+      const opt = document.createElement('option');
+      opt.value = String(val);
+      opt.textContent = label;
+      if (Number(val) === Number(currentVal)) opt.selected = true;
+      sel.append(opt);
+    }
+    sel.addEventListener('change', () => onChange(Number(sel.value)));
+    return sel;
+  };
+  selects.append(
+    buildSelect([[8, '8 AM'], [9, '9 AM'], [10, '10 AM'], [12, '12 PM'], [14, '2 PM']], state.dashboardClockStart, (v) => {
+      state.dashboardClockStart = v;
+      void refreshDashboardClock();
+    }),
+    makeEl('span', 'w-dash-meta', '–'),
+    buildSelect([[20, '8 PM'], [22, '10 PM'], [24, '12 AM'], [2, '2 AM']], state.dashboardClockEnd, (v) => {
+      state.dashboardClockEnd = v;
+      void refreshDashboardClock();
+    })
+  );
+  clockHead.append(selects);
+  clockCard.append(clockHead);
+
+  const strat = state.dashboardClockData;
+  if (strat && Array.isArray(strat.schedule) && strat.schedule.length > 0) {
+    const gain = makeEl('div', 'w-dash-gain');
+    gain.append(
+      makeEl('strong', '', `${strat.capacityMultiplier}× capacity`),
+      document.createTextNode(` · ${strat.optimalTotalCycles} cycles (${strat.extraCyclesUnlocked > 0 ? `+${strat.extraCyclesUnlocked} unlocked` : `every ${strat.resetCadenceHours}h`})`)
+    );
+    clockCard.append(gain);
+    const rows = makeEl('div', 'w-dash-rows');
+    for (const r of strat.schedule.slice(0, 4)) {
+      const row = makeEl('div', 'w-dash-row');
+      row.append(
+        makeEl('span', 'w-dash-row-left', r.shortLabel + (r.accountDisplay ? ` · ${r.accountDisplay}` : '')),
+        makeEl('span', 'w-dash-row-right', `${r.primeLabel} → ${r.firstResetLabel}`)
+      );
+      rows.append(row);
+    }
+    clockCard.append(rows);
+  } else {
+    clockCard.append(makeEl('div', 'w-dash-meta', 'Loading staggered clock schedule…'));
+  }
+  frag.append(clockCard);
+
+  // Card 3: Git Commit x Token Profiler
+  const gitCard = makeEl('section', 'w-dash-card');
+  const gitHead = makeEl('div', 'w-dash-head');
+  gitHead.append(makeEl('span', 'w-dash-title', 'Git Commit × Token Profiler'));
+  const pickBtn = makeEl('button', 'w-dash-btn is-compact', 'Select Repo');
+  pickBtn.type = 'button';
+  pickBtn.addEventListener('click', () => { void refreshDashboardGit(true); });
+  gitHead.append(pickBtn);
+  gitCard.append(gitHead);
+
+  const rep = state.dashboardGitData;
+  if (rep && rep.isGitRepo) {
+    const gain = makeEl('div', 'w-dash-gain');
+    gain.append(
+      makeEl('strong', '', `${rep.workspace}`),
+      document.createTextNode(` (${rep.branch}) · ${rep.summary.commitCount} commits · ${formatCompact(rep.summary.attributedTokens || 0)} tok`)
+    );
+    gitCard.append(gain);
+    const rows = makeEl('div', 'w-dash-rows');
+    for (const c of (rep.commits || []).slice(0, 4)) {
+      const row = makeEl('div', 'w-dash-row');
+      row.append(
+        makeEl('span', 'w-dash-row-left', `${c.shortHash} ${c.subject}`),
+        makeEl('span', 'w-dash-row-right', `${c.tokens > 0 ? formatCompact(c.tokens) : '—'} · +${c.insertions}/-${c.deletions}`)
+      );
+      rows.append(row);
+    }
+    gitCard.append(rows);
+    if (Array.isArray(rep.hotspots) && rep.hotspots.length > 0) {
+      gitCard.append(makeEl('div', 'w-dash-meta', `Hotspot: ${rep.hotspots[0].path} (${rep.hotspots[0].touches}×)`));
+    }
+  } else {
+    gitCard.append(makeEl('div', 'w-dash-meta', 'Click Select Repo to profile commit token costs'));
+  }
+  frag.append(gitCard);
+
+  if (typeof window.tokenMonitor?.openDashboard === 'function') {
+    const fullBtn = makeEl('button', 'w-dash-footer-btn', `${t('trends.open')} ↗`);
+    fullBtn.type = 'button';
+    fullBtn.addEventListener('click', () => { window.tokenMonitor.openDashboard(); });
+    frag.append(fullBtn);
+  }
+
+  els.dashboardPanel.replaceChildren(frag);
+}
+
+async function refreshDashboardClock() {
+  if (!window.tokenMonitor?.tools?.getClockStrategy) return;
+  try {
+    state.dashboardClockData = await window.tokenMonitor.tools.getClockStrategy({
+      workStartHour: state.dashboardClockStart,
+      workEndHour: state.dashboardClockEnd
+    });
+  } catch (_) {}
+  if (state.breakdown === 'dashboard') renderDashboardViewDom();
+}
+
+async function refreshDashboardGit(pickDir = false) {
+  if (!window.tokenMonitor?.tools?.profileGitCommits) return;
+  try {
+    const rep = await window.tokenMonitor.tools.profileGitCommits({ pickDir, limit: 6 });
+    if (rep && !rep.canceled) state.dashboardGitData = rep;
+  } catch (_) {}
+  if (state.breakdown === 'dashboard') renderDashboardViewDom();
+}
+
+async function renderDashboardView() {
+  renderDashboardViewDom();
+  if (state.dashboardBusy) return;
+  state.dashboardBusy = true;
+  try {
+    await Promise.all([
+      refreshDashboardClock(),
+      state.dashboardGitData ? Promise.resolve() : refreshDashboardGit(false)
+    ]);
+  } finally {
+    state.dashboardBusy = false;
+  }
 }
 
 function setStatus(text, isError = false) {

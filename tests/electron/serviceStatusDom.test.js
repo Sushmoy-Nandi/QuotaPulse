@@ -37,7 +37,7 @@ test('renderer includes a dedicated service status panel and Status view option'
   assert.match(html, /<section id="serviceStatusPanel" class="service-status-panel hidden"><\/section>/);
   assert.match(html, /<script src="serviceStatusPresentation\.js"><\/script>/);
   assert.match(app, /\{ id: 'status', labelKey: 'views\.status' \}/);
-  assert.match(app, /viewBreakdownValues = new Set\(\['home', \.\.\.baseBreakdownOrder, 'status', 'limits', 'trends'\]\)/);
+  assert.match(app, /viewBreakdownValues = new Set\(\['home', \.\.\.baseBreakdownOrder, 'status', 'limits', 'trends', 'dashboard'\]\)/);
   // Placeholders cover every provider so the rows render before the first fetch.
   assert.match(app, /label: 'Cursor'/);
   assert.match(app, /label: 'DeepSeek'/);
@@ -314,8 +314,9 @@ test('view switcher preserves click-to-cycle and direct selection without crowdi
   assert.match(cssRule(css, '.utility-actions .refresh-button'), /right:\s*calc\(100% \+ 6px\)/);
   assert.doesNotMatch(css, /@media \(max-width: 280px\)[\s\S]*\.view-switcher-current > \.view-switcher-icon/);
   assert.match(cssRule(css, '.view-switcher-icon'), /flex:\s*0 0 auto/);
-  assert.match(app, /dashItem\.dataset\.action = 'open-dashboard'/);
-  assert.match(app, /window\.tokenMonitor\.openDashboard\(\)/);
+  assert.match(cssRule(css, '.view-switcher-menu'), /scrollbar-width:\s*none/);
+  assert.match(html, /id="dashboardPanel" class="dashboard-panel hidden"/);
+  assert.match(app, /async function renderDashboardView/);
   assert.match(css, /\.view-icon-dashboard\s*\{[^}]*dashboard\.svg/);
   assert.doesNotMatch(css, /\.view-dock/);
 });
