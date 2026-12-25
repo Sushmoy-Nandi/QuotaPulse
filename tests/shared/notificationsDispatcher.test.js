@@ -802,7 +802,8 @@ test('quota alert pack config, env parsing, multi-event formatters, and dispatch
 });
 
 test('timeZone config validates IANA zones and formats human-readable timestamps in Telegram, Email, and Desktop alerts', async () => {
-  assert.equal(ALERT_EVENT_TYPES.length, 4);
+  assert.equal(ALERT_EVENT_TYPES.length, 5);
+  assert.ok(ALERT_EVENT_TYPES.includes('runaway_burn'));
   assert.equal(formatHumanTimestamp('2026-12-23T21:17:00.000Z', 'Asia/Dhaka'), 'Dec 24, 3:17 AM (GMT+6)');
   assert.equal(formatHumanTimestamp('2026-12-23T21:17:00.000Z', 'UTC'), 'Dec 23, 9:17 PM (UTC)');
   assert.equal(formatHumanTimestamp('2026-12-23T21:17:00.000Z', 'Asia/Kathmandu'), 'Dec 24, 3:02 AM (GMT+5:45)');
