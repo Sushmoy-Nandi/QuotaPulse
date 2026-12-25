@@ -5,10 +5,15 @@
 // Zero external dependencies; reads live Hub stats (Cloudflare Worker or local Node Hub)
 // or falls back to locally synced QuotaPulse data files.
 
+const fs = require('node:fs');
 const path = require('node:path');
 const { loadDotEnv, parseArgs, readJson, sharedDataDir } = require('../src/shared/config');
 const { appVersion } = require('../src/shared/appVersion');
+const { buildClockStrategy } = require('../src/shared/clockOptimizer');
+const { profileGitCommits } = require('../src/shared/gitCommitProfiler');
+const { buildHandoffCapsule } = require('../src/shared/handoffCapsule');
 const { LIMIT_PROVIDER_LABELS } = require('../src/shared/limits/providers');
+const { mcpClientConfigSnippet, startStdioMcpServer } = require('../src/shared/mcpServer');
 const {
   buildDigestReport,
   buildResetTimeline,
@@ -22,6 +27,7 @@ const {
   formatUsdAmount
 } = require('../src/shared/notifications/payload');
 const { renderUsageBar } = require('../src/shared/notifications/visuals');
+const { renderWrappedCardSvg } = require('../src/shared/svgCard');
 const { aggregateDevices } = require('../src/shared/usage');
 
 function useColor(env = process.env, isTTY = Boolean(process.stdout && process.stdout.isTTY)) {
@@ -297,24 +303,88 @@ function formatPlanOutput(stats, { timeZone = '', color = true, nowMs = Date.now
   return lines.join('\n');
 }
 
+function formatClockOutput(stats, { timeZone = '', color = true, nowMs = Date.now(), workStartHour = 10, workEndHour = 24, windowHours = 5, accountCount } = {}) {
+  const c = makeStyler(color);
+  const strat = buildClockStrategy(stats?.limits, {
+    nowMs,
+    workStartHour,
+    workEndHour,
+    windowHours,
+    accountCount,
+    timeZone
+  });
+  const lines = [
+    c.accent(c.bold(`QuotaPulse — 5-Hour Clock Optimizer (${strat.workday.startLabel} – ${strat.workday.endLabel})`)),
+    `  ${c.bold('Gain:')} ${c.green(`${strat.capacityMultiplier}× effective capacity`)} · ${strat.optimalTotalCycles} cycles (${strat.extraCyclesUnlocked > 0 ? `+${strat.extraCyclesUnlocked} unlocked` : `stagger every ${strat.resetCadenceHours}h`})`,
+    ''
+  ];
+  for (const row of strat.schedule) {
+    const acct = row.accountDisplay ? ` (${row.accountDisplay})` : '';
+    lines.push(`  ${c.bold(row.shortLabel)}${c.dim(acct)}  Prime ${c.cyan(row.primeLabel)} → 1st reset ${c.green(row.firstResetLabel)} (${row.cyclesInWorkday} cycles)`);
+    lines.push(`    ${c.dim(row.liveAction)}`);
+  }
+  return lines.join('\n');
+}
+
+function formatGitCostOutput(report, { color = true } = {}) {
+  const c = makeStyler(color);
+  if (!report?.isGitRepo) {
+    return c.yellow(`Not a git repository: ${report?.workspace || process.cwd()}`);
+  }
+  const lines = [
+    c.accent(c.bold(`QuotaPulse — Git Commit × Token Profiler (${report.workspace} @ ${report.branch})`)),
+    `  ${c.bold('Commits:')} ${report.summary.commitCount} · ${c.bold('Attributed:')} ${c.cyan(formatCompactTokens(report.summary.attributedTokens))} (${c.green(formatUsdAmount(report.summary.attributedCostUsd))}) · Avg ${formatCompactTokens(report.summary.avgTokensPerCommit)}/commit`,
+    ''
+  ];
+  if (report.commits.length === 0) {
+    lines.push(c.dim('No commits found.'));
+  } else {
+    lines.push(c.bold('Recent Commits'));
+    for (const item of report.commits.slice(0, 15)) {
+      const tok = item.tokens > 0 ? c.cyan(formatCompactTokens(item.tokens).padStart(7)) : c.dim('    n/a');
+      const cost = item.costUsd > 0 ? c.green(formatUsdAmount(item.costUsd).padStart(6)) : c.dim('   n/a');
+      lines.push(`  ${c.yellow(item.shortHash)} ${tok} ${cost}  ${item.subject} ${c.dim(`(+${item.insertions}/-${item.deletions})`)}`);
+    }
+  }
+  if (report.hotspots.length > 0) {
+    lines.push('', c.bold('File Churn Hotspots'));
+    for (const h of report.hotspots.slice(0, 6)) {
+      lines.push(`  • ${h.path} ${c.dim(`(${h.touches} touches · ${h.linesChanged} lines · ${formatCompactTokens(h.tokens)})`)}`);
+    }
+  }
+  return lines.join('\n');
+}
+
 function helpText() {
   return [
     `QuotaPulse CLI v${appVersion()}`,
     '',
     'Usage:',
-    '  quotapulse [status|today|next|plan] [options]',
+    '  quotapulse [status|today|next|plan|clock|handoff|git-cost|mcp|wrapped] [options]',
     '',
     'Commands:',
     '  status          Live token spend and AI quota bars (default)',
     '  today           Today & monthly spend with top tools and models',
     '  next            Next 24h quota reset countdown timeline',
     '  plan            Zero-downtime multi-account shift map',
+    '  clock           5-hour rolling window prime & stagger optimizer',
+    '  handoff         Generate a sanitized Account-Switch Handoff Capsule prompt',
+    '  git-cost        Correlate Git commits and file churn with token usage',
+    '  mcp             Start local read-only MCP stdio server for AI agents',
+    '  wrapped         Generate a Monthly AI Coding Wrapped SVG card',
     '',
     'Options:',
     '  --compact       Single-line status-bar output (for tmux / shell prompts)',
     '  --json          Output structured JSON',
     '  --hours <n>     Shift map horizon in hours for `plan` (default: 12)',
     '  --intensity <k> Usage pace for `plan`: light, balanced, heavy',
+    '  --start <h>     Workday start hour (0-24) for `clock` (default: 10)',
+    '  --end <h>       Workday end hour (0-24) for `clock` (default: 24)',
+    '  --cwd <path>    Repository path for `handoff` or `git-cost`',
+    '  --note <text>   Optional task goal note for `handoff`',
+    '  --print-config  Print MCP client JSON snippet for `mcp`',
+    '  --out <file>    Write SVG file output for `wrapped`',
+    '  --theme <mode>  Card theme for `wrapped`: dark or light',
     '  --hub <url>     Hub URL (or set TOKEN_MONITOR_HUB_URL)',
     '  --secret <key>  Hub Shared Secret (or set TOKEN_MONITOR_SECRET)',
     '  --timezone <tz> Override IANA time zone (e.g. Asia/Dhaka)',
@@ -336,12 +406,76 @@ async function runCli(argv = process.argv.slice(2), deps = {}) {
     return { code: 0, output: `v${appVersion()}` };
   }
 
-  const { stats, source, timeZone } = await resolveStats({
+  const resolveCurrent = () => resolveStats({
     args,
     env: deps.env || process.env,
     dataDir: deps.dataDir || sharedDataDir(),
     fetchImpl: deps.fetchImpl || globalThis.fetch
   });
+
+  if (cmd === 'mcp') {
+    if (args['print-config'] || args.printConfig) {
+      return { code: 0, output: mcpClientConfigSnippet('quotapulse') };
+    }
+    if (deps.startMcp !== false) {
+      startStdioMcpServer({
+        resolveStats: resolveCurrent,
+        stdin: deps.stdin || process.stdin,
+        stdout: deps.stdout || process.stdout,
+        now: typeof deps.nowMs === 'number' ? () => deps.nowMs : Date.now
+      });
+      return { code: 0, output: '', keepAlive: true };
+    }
+    return { code: 0, output: mcpClientConfigSnippet('quotapulse') };
+  }
+
+  const { stats, source, timeZone } = await resolveCurrent();
+  const nowMs = typeof deps.nowMs === 'number' ? deps.nowMs : Date.now();
+  const color = deps.color !== undefined ? Boolean(deps.color) : useColor();
+
+  if (cmd === 'handoff') {
+    const capsule = buildHandoffCapsule({
+      cwd: args.cwd || process.cwd(),
+      limits: stats?.limits || null,
+      taskNote: args.note || '',
+      includeDiff: !args['no-diff'],
+      execFn: deps.execFn,
+      nowMs
+    });
+    return {
+      code: 0,
+      output: args.json ? JSON.stringify(capsule, null, 2) : capsule.prompt
+    };
+  }
+
+  if (cmd === 'git-cost' || cmd === 'gitcost') {
+    const report = profileGitCommits({
+      cwd: args.cwd || process.cwd(),
+      stats,
+      history: stats?.history || null,
+      limit: Number(args.limit) || 20,
+      execFn: deps.execFn
+    });
+    return {
+      code: report.isGitRepo ? 0 : 1,
+      output: args.json ? JSON.stringify(report, null, 2) : formatGitCostOutput(report, { color })
+    };
+  }
+
+  if (cmd === 'clock') {
+    const workStartHour = args.start !== undefined ? Number(args.start) : 10;
+    const workEndHour = args.end !== undefined ? Number(args.end) : 24;
+    const windowHours = args.window !== undefined ? Number(args.window) : 5;
+    const accountCount = args.accounts !== undefined ? Number(args.accounts) : undefined;
+    if (args.json) {
+      const strategy = buildClockStrategy(stats?.limits, { nowMs, workStartHour, workEndHour, windowHours, accountCount, timeZone });
+      return { code: 0, output: JSON.stringify({ ok: true, source, strategy }, null, 2) };
+    }
+    return {
+      code: 0,
+      output: formatClockOutput(stats, { timeZone, color, nowMs, workStartHour, workEndHour, windowHours, accountCount })
+    };
+  }
 
   if (!stats) {
     if (args.json) {
@@ -353,8 +487,14 @@ async function runCli(argv = process.argv.slice(2), deps = {}) {
     };
   }
 
-  const nowMs = typeof deps.nowMs === 'number' ? deps.nowMs : Date.now();
-  const color = deps.color !== undefined ? Boolean(deps.color) : useColor();
+  if (cmd === 'wrapped') {
+    const svg = renderWrappedCardSvg(stats, stats?.history || null, { theme: args.theme || 'dark' });
+    if (args.out && typeof args.out === 'string') {
+      fs.writeFileSync(path.resolve(args.out), svg, 'utf8');
+      return { code: 0, output: `Saved Wrapped SVG card -> ${path.resolve(args.out)}` };
+    }
+    return { code: 0, output: svg };
+  }
 
   const planHours = Number.isFinite(Number(args.hours)) && Number(args.hours) > 0 ? Number(args.hours) : 12;
   const planIntensity = typeof args.intensity === 'string' && args.intensity.trim() ? args.intensity.trim() : 'balanced';
@@ -387,9 +527,9 @@ async function runCli(argv = process.argv.slice(2), deps = {}) {
 }
 
 if (require.main === module) {
-  runCli().then(({ code, output }) => {
+  runCli().then(({ code, output, keepAlive }) => {
     if (output) process.stdout.write(`${output}\n`);
-    process.exit(code);
+    if (!keepAlive) process.exit(code);
   }).catch((error) => {
     process.stderr.write(`QuotaPulse CLI error: ${error?.message || error}\n`);
     process.exit(1);
@@ -397,7 +537,9 @@ if (require.main === module) {
 }
 
 module.exports = {
+  formatClockOutput,
   formatCompactLine,
+  formatGitCostOutput,
   formatNextOutput,
   formatPlanOutput,
   formatStatusOutput,

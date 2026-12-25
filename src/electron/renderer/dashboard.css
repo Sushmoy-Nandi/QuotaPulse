@@ -1114,3 +1114,45 @@ html:lang(zh) .dash-brand-name {
 :root[data-reduce-motion="on"] .dash-legend-row,
 :root[data-reduce-motion="on"] .dash-bd-row,
 :root[data-reduce-motion="on"] .bar-seg { transition: none; }
+
+.dash-power-panel { margin-top: 16px; }
+.dash-power-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.dash-power-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.dash-action-btn, .dash-mini-btn {
+  background: rgb(var(--sunken-rgb));
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.dash-action-btn:hover, .dash-mini-btn:hover { border-color: var(--accent); color: var(--accent); }
+.dash-mini-btn { font-size: 11px; padding: 3px 8px; }
+.dash-power-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+@media (max-width: 860px) { .dash-power-grid { grid-template-columns: minmax(0, 1fr); } }
+.dash-sub-card { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: rgb(var(--sunken-rgb)); }
+.dash-sub-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.dash-sub-title { font-size: 12px; font-weight: 600; color: var(--text); }
+.dash-clock-inputs { display: flex; align-items: center; gap: 4px; }
+.dash-mini-select {
+  background: rgb(var(--panel-rgb));
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 6px;
+  font-size: 11px;
+  padding: 2px 6px;
+}
+.dash-clock-gain { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
+.dash-power-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+.dash-git-subj { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 64%; }
+.dash-mono { font-family: var(--mono-font, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-variant-numeric: tabular-nums; font-size: 11px; color: var(--muted); }

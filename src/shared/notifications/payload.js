@@ -15,7 +15,7 @@ const {
   resolveEventVisuals
 } = require('./visuals');
 
-const ALERT_EVENT_TYPES = Object.freeze(['reset', 'threshold', 'pre_reset', 'burn_rate']);
+const ALERT_EVENT_TYPES = Object.freeze(['reset', 'threshold', 'pre_reset', 'burn_rate', 'runaway_burn']);
 
 const DEFAULT_WINDOW_LABELS = Object.freeze({
   session: 'Session',
@@ -210,6 +210,10 @@ function buildResetEvent(input = {}) {
   const minutesUntilReset = normalizePositiveNumber(src.minutesUntilReset, 0);
   const projectedMinutesToExhaustion = normalizePositiveNumber(src.projectedMinutesToExhaustion, 0);
   const burnRatePercentPerHour = normalizePositiveNumber(src.burnRatePercentPerHour, 1);
+  const runawayDeltaPercent = normalizePositiveNumber(src.runawayDeltaPercent, 1);
+  const runawayDeltaTokens = normalizePositiveNumber(src.runawayDeltaTokens, 0);
+  const runawayElapsedMinutes = normalizePositiveNumber(src.runawayElapsedMinutes, 0);
+  const runawayAfkSeconds = normalizePositiveNumber(src.runawayAfkSeconds, 0);
   const suggestedAlternate = sanitizeSuggestedAlternate(src.suggestedAlternate);
 
   const fallbackCycleKey = [
@@ -243,6 +247,10 @@ function buildResetEvent(input = {}) {
     ...(minutesUntilReset !== null ? { minutesUntilReset } : {}),
     ...(projectedMinutesToExhaustion !== null ? { projectedMinutesToExhaustion } : {}),
     ...(burnRatePercentPerHour !== null ? { burnRatePercentPerHour } : {}),
+    ...(runawayDeltaPercent !== null ? { runawayDeltaPercent } : {}),
+    ...(runawayDeltaTokens !== null ? { runawayDeltaTokens } : {}),
+    ...(runawayElapsedMinutes !== null ? { runawayElapsedMinutes } : {}),
+    ...(runawayAfkSeconds !== null && runawayAfkSeconds > 0 ? { runawayAfkSeconds } : {}),
     ...(suggestedAlternate ? { suggestedAlternate } : {}),
     previousResetsAt,
     resetsAt,
@@ -348,7 +356,37 @@ function resolveEventCopy(event, options = {}) {
       emailSubjectRaw = interpolateMessage(msg.emailSubjectExhausted, { target, window: event.windowLabel });
       desktopTitleRaw = interpolateMessage(msg.desktopExhaustedTitle, { target });
       desktopBody = interpolateMessage(msg.desktopExhaustedBody, { window: event.windowLabel });
-    } else {
+    } else if (event.event === 'runaway_burn') {
+    const mins = event.runawayElapsedMinutes || 5;
+    const summaryParts = [];
+    if (event.runawayDeltaPercent !== undefined && event.runawayDeltaPercent !== null) {
+      summaryParts.push(`+${formatPercentText(event.runawayDeltaPercent)} in ${mins}m`);
+    }
+    if (event.runawayDeltaTokens !== undefined && event.runawayDeltaTokens !== null) {
+      summaryParts.push(`+${formatCompactTokens(event.runawayDeltaTokens)} tokens in ${mins}m`);
+    }
+    if (event.runawayAfkSeconds && event.runawayAfkSeconds > 0) {
+      summaryParts.push(`AFK ${Math.round(event.runawayAfkSeconds / 60)}m`);
+    }
+    const summary = summaryParts.join(' · ') || `${event.windowLabel}`;
+    usageLine = event.currentUsedPercent !== null ? currentUsageWithRemaining(event, msg) : summary;
+    resetLabel = msg.labelResetsAt;
+    badge = msg.badgeRunaway || 'Runaway Loop Alert';
+    headline = interpolateMessage(msg.headlineRunaway || '{target} — Runaway burn spike on {window}', {
+      target,
+      window: event.windowLabel
+    });
+    lead = interpolateMessage(msg.leadRunaway || 'Unusual rapid burn detected ({summary}).', { summary });
+    emailSubjectRaw = interpolateMessage(msg.emailSubjectRunaway || '[QuotaPulse] URGENT: {target} runaway burn ({summary})', {
+      target,
+      summary
+    });
+    desktopTitleRaw = interpolateMessage(msg.desktopRunawayTitle || 'Runaway loop alert — {target}', { target });
+    desktopBody = interpolateMessage(msg.desktopRunawayBody || '{window}: {summary}', {
+      window: event.windowLabel,
+      summary
+    });
+  } else {
       badge = msg.badgeWarning;
       headline = interpolateMessage(msg.headlineThreshold, {
         target,
@@ -419,6 +457,36 @@ function resolveEventCopy(event, options = {}) {
       ratePart,
       usage: usageLine,
       resetPart
+    });
+  } else if (event.event === 'runaway_burn') {
+    const mins = event.runawayElapsedMinutes || 5;
+    const summaryParts = [];
+    if (event.runawayDeltaPercent !== undefined && event.runawayDeltaPercent !== null) {
+      summaryParts.push(`+${formatPercentText(event.runawayDeltaPercent)} in ${mins}m`);
+    }
+    if (event.runawayDeltaTokens !== undefined && event.runawayDeltaTokens !== null) {
+      summaryParts.push(`+${formatCompactTokens(event.runawayDeltaTokens)} tokens in ${mins}m`);
+    }
+    if (event.runawayAfkSeconds && event.runawayAfkSeconds > 0) {
+      summaryParts.push(`AFK ${Math.round(event.runawayAfkSeconds / 60)}m`);
+    }
+    const summary = summaryParts.join(' · ') || `${event.windowLabel}`;
+    usageLine = event.currentUsedPercent !== null ? currentUsageWithRemaining(event, msg) : summary;
+    resetLabel = msg.labelResetsAt;
+    badge = msg.badgeRunaway || 'Runaway Loop Alert';
+    headline = interpolateMessage(msg.headlineRunaway || '{target} — Runaway burn spike on {window}', {
+      target,
+      window: event.windowLabel
+    });
+    lead = interpolateMessage(msg.leadRunaway || 'Unusual rapid burn detected ({summary}).', { summary });
+    emailSubjectRaw = interpolateMessage(msg.emailSubjectRunaway || '[QuotaPulse] URGENT: {target} runaway burn ({summary})', {
+      target,
+      summary
+    });
+    desktopTitleRaw = interpolateMessage(msg.desktopRunawayTitle || 'Runaway loop alert — {target}', { target });
+    desktopBody = interpolateMessage(msg.desktopRunawayBody || '{window}: {summary}', {
+      window: event.windowLabel,
+      summary
     });
   } else {
     badge = msg.badgeReset;

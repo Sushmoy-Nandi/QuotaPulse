@@ -228,6 +228,13 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
     testTelegram: (options = {}) => ipcRenderer.invoke('notifications:testTelegram', options),
     testWebhook: (options = {}) => ipcRenderer.invoke('notifications:testWebhook', options)
   },
+  tools: {
+    copyHandoffCapsule: (options = {}) => ipcRenderer.invoke('tools:handoffCapsule', options),
+    getClockStrategy: (options = {}) => ipcRenderer.invoke('tools:clockStrategy', options),
+    profileGitCommits: (options = {}) => ipcRenderer.invoke('tools:gitProfile', options),
+    getMcpConfig: (options = {}) => ipcRenderer.invoke('tools:mcpConfig', options),
+    generateWrappedSvg: (options = {}) => ipcRenderer.invoke('tools:wrappedSvg', options)
+  },
   minimize: () => ipcRenderer.send('window:minimize'),
   close: () => ipcRenderer.send('window:close')
 });

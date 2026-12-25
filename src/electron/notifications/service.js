@@ -38,6 +38,11 @@ const {
   normalizeResetDetectorState,
   recordChannelDeliveries
 } = require('../../shared/notifications/resetDetector');
+const {
+  emptyRunawayGuardState,
+  evaluateRunawayBurn,
+  normalizeRunawayGuardState
+} = require('../../shared/runawayGuard');
 const { createSmtpSender: defaultCreateSmtpSender } = require('../../shared/notifications/smtp');
 
 const STATE_VERSION = 1;
@@ -151,6 +156,7 @@ function createElectronNotificationService({
   fs: fsApi = fs
 } = {}) {
   let detectorState = emptyResetDetectorState();
+  let runawayState = emptyRunawayGuardState();
   let desktopNotifiedCycles = {};
   let history = [];
   let budgetState = { notifiedCycles: {} };
@@ -179,6 +185,7 @@ function createElectronNotificationService({
       const parsed = JSON.parse(rawText);
       if (isPlainObject(parsed)) {
         detectorState = normalizeResetDetectorState(parsed.detectorState);
+        runawayState = normalizeRunawayGuardState(parsed.runawayState);
         desktopNotifiedCycles = normalizeDesktopCycles(parsed.desktopNotifiedCycles);
         history = normalizeHistory(parsed.history);
         budgetState = normalizeBudgetState(parsed.budgetState);
@@ -186,6 +193,7 @@ function createElectronNotificationService({
         lastPersistedJson = JSON.stringify({
           version: STATE_VERSION,
           detectorState,
+          runawayState,
           desktopNotifiedCycles,
           history,
           budgetState,
@@ -204,6 +212,7 @@ function createElectronNotificationService({
     const payload = {
       version: STATE_VERSION,
       detectorState,
+      runawayState,
       desktopNotifiedCycles,
       history,
       budgetState,
@@ -683,7 +692,44 @@ function createElectronNotificationService({
     };
   }
 
+  async function checkRunawayBurn({ limits, stats, idleSeconds = 0, settings, hubMode } = {}) {
+    loadStateOnce();
+    const cfg = normalizeNotificationConfig(settings?.notifications);
+    const nowMs = resolveNowMs(now);
+    const evaluated = evaluateRunawayBurn({
+      limits,
+      stats,
+      state: runawayState,
+      options: {
+        nowMs,
+        idleSeconds,
+        mutedProviders: cfg.mutedProviders
+      }
+    });
+    runawayState = evaluated.nextState;
+    persistState();
+
+    if (evaluated.events.length === 0) {
+      return { events: [], dispatched: false };
+    }
+    const effectiveMode = hubMode ?? settings?.hubMode ?? 'local';
+    if (effectiveMode === 'local' && cfg.enabled) {
+      const secrets = extractNotificationSecrets(settings);
+      const dispatcher = ensureLiveDispatcher(cfg, secrets, resolveAppLocale(settings));
+      await dispatcher.dispatchEvents(evaluated.events);
+      return { events: evaluated.events, dispatched: true };
+    }
+    if (cfg.desktopEnabled !== false) {
+      for (const evt of evaluated.events) {
+        showDesktopResetNotification(evt, settings, { fromHub: true });
+      }
+      return { events: evaluated.events, dispatched: true };
+    }
+    return { events: evaluated.events, dispatched: false };
+  }
+
   return {
+    checkRunawayBurn,
     extractSecrets: extractNotificationSecrets,
     getHistory,
     getRedactedConfig,

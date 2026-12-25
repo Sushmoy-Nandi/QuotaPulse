@@ -551,6 +551,8 @@ function renderActivity() {
   renderRotationPlanner();
   renderResetTimeline();
   renderWeeklyInsights();
+  void renderClockOptimizer();
+  void renderGitProfiler();
 }
 
 function renderRotationPlanner() {
@@ -1140,5 +1142,90 @@ function handleDashboardFocus() {
 }
 
 window.addEventListener('focus', handleDashboardFocus);
+
+function setPowerStatus(text, isError = false) {
+  const el = document.getElementById('dashPowerStatus');
+  if (!el) return;
+  el.textContent = text;
+  el.style.color = isError ? '#f87171' : 'var(--accent)';
+}
+
+async function renderClockOptimizer() {
+  const body = document.getElementById('dashClockBody');
+  if (!body || !window.tokenMonitor?.tools?.getClockStrategy) return;
+  const startSel = document.getElementById('dashClockStart');
+  const endSel = document.getElementById('dashClockEnd');
+  try {
+    const strat = await window.tokenMonitor.tools.getClockStrategy({
+      workStartHour: Number(startSel?.value || 10),
+      workEndHour: Number(endSel?.value || 24)
+    });
+    if (!strat || !Array.isArray(strat.schedule) || strat.schedule.length === 0) {
+      body.innerHTML = '<div class="dash-insight-empty">No rolling quota accounts found.</div>';
+      return;
+    }
+    const header = `<div class="dash-clock-gain"><strong>${escapeHtml(String(strat.capacityMultiplier))}× capacity</strong> · ${strat.optimalTotalCycles} cycles (${strat.extraCyclesUnlocked > 0 ? `+${strat.extraCyclesUnlocked} unlocked` : `every ${strat.resetCadenceHours}h`})</div>`;
+    const rows = strat.schedule.slice(0, 4).map((r) => `
+      <div class="dash-power-row">
+        <div><strong>${escapeHtml(r.shortLabel)}</strong> <span class="dash-insight-meta">${escapeHtml(r.accountDisplay || '')}</span></div>
+        <div class="dash-mono">Prime ${escapeHtml(r.primeLabel)} · ↺ ${escapeHtml(r.firstResetLabel)}</div>
+      </div>`).join('');
+    body.innerHTML = header + rows;
+  } catch (_) {
+    body.innerHTML = '<div class="dash-insight-empty">Clock optimizer unavailable.</div>';
+  }
+}
+
+async function renderGitProfiler(pickDir = false) {
+  const body = document.getElementById('dashGitBody');
+  if (!body || !window.tokenMonitor?.tools?.profileGitCommits) return;
+  try {
+    const rep = await window.tokenMonitor.tools.profileGitCommits({ pickDir, limit: 8 });
+    if (rep?.canceled) return;
+    if (!rep?.isGitRepo) {
+      body.innerHTML = '<div class="dash-insight-empty">Pick a Git repository to correlate commits with token cost.</div>';
+      return;
+    }
+    const head = `<div class="dash-clock-gain"><strong>${escapeHtml(rep.workspace)}</strong> (${escapeHtml(rep.branch)}) · ${rep.summary.commitCount} commits · ${escapeHtml(formatCompact(rep.summary.attributedTokens))} tok</div>`;
+    const rows = rep.commits.slice(0, 4).map((c) => `
+      <div class="dash-power-row">
+        <div class="dash-git-subj"><span class="dash-mono">${escapeHtml(c.shortHash)}</span> ${escapeHtml(c.subject)}</div>
+        <div class="dash-mono">${c.tokens > 0 ? escapeHtml(formatCompact(c.tokens)) : '—'} · +${c.insertions}/-${c.deletions}</div>
+      </div>`).join('');
+    const hot = rep.hotspots.length > 0
+      ? `<div class="dash-insight-meta" style="margin-top:6px;">Hotspot: ${escapeHtml(rep.hotspots[0].path)} (${rep.hotspots[0].touches}×)</div>`
+      : '';
+    body.innerHTML = head + rows + hot;
+  } catch (_) {
+    body.innerHTML = '<div class="dash-insight-empty">Could not read Git history.</div>';
+  }
+}
+
+document.getElementById('dashHandoffBtn')?.addEventListener('click', async () => {
+  if (!window.tokenMonitor?.tools?.copyHandoffCapsule) return;
+  const res = await window.tokenMonitor.tools.copyHandoffCapsule({ copy: true });
+  if (res?.ok) {
+    setPowerStatus(`Copied Handoff Capsule for ${res.workspace} (${res.changedFileCount} files)`);
+  } else {
+    setPowerStatus('Could not build Handoff Capsule', true);
+  }
+});
+
+document.getElementById('dashMcpBtn')?.addEventListener('click', async () => {
+  if (!window.tokenMonitor?.tools?.getMcpConfig) return;
+  const res = await window.tokenMonitor.tools.getMcpConfig({ copy: true });
+  if (res?.ok) setPowerStatus('Copied MCP JSON config — paste into Cursor / Claude / Antigravity');
+});
+
+document.getElementById('dashWrappedBtn')?.addEventListener('click', async () => {
+  if (!window.tokenMonitor?.tools?.generateWrappedSvg) return;
+  const theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+  const res = await window.tokenMonitor.tools.generateWrappedSvg({ theme, save: true });
+  if (res?.ok && res.filePath) setPowerStatus(`Saved Monthly Wrapped SVG`);
+});
+
+document.getElementById('dashClockStart')?.addEventListener('change', () => { void renderClockOptimizer(); });
+document.getElementById('dashClockEnd')?.addEventListener('change', () => { void renderClockOptimizer(); });
+document.getElementById('dashGitPickBtn')?.addEventListener('click', () => { void renderGitProfiler(true); });
 
 boot();

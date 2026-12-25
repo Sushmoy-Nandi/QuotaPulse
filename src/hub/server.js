@@ -35,6 +35,8 @@ const {
 } = require('../shared/http');
 const { loadDotEnv, parseArgs, projectRoot, readJson, writeJsonAtomic } = require('../shared/config');
 const { renderMobileDashboardHtml, renderWebManifestJson } = require('../shared/hub/mobileDashboard');
+const { emptyRunawayGuardState, evaluateRunawayBurn } = require('../shared/runawayGuard');
+const { renderPublicBadgeSvg, renderPulseCardSvg, renderWrappedCardSvg } = require('../shared/svgCard');
 const {
   appendAlertHistory,
   buildDigestReport,
@@ -196,6 +198,7 @@ function createHub({
   }
 
   const store = readJson(dataFile, { version: 1, devices: {} }) || { version: 1, devices: {} };
+  let nodeRunawayState = emptyRunawayGuardState();
   if (!store.devices || typeof store.devices !== 'object') store.devices = {};
   // Subscriptions are shared by every device on this hub rather than owned by one
   // of them, so they sit beside the device map rather than inside it.
@@ -929,6 +932,25 @@ function createHub({
     if (req.method === 'GET' && url.pathname === '/api/stats') return sendJson(res, 200, getStats());
     if (req.method === 'GET' && url.pathname === '/api/devices') return sendJson(res, 200, { devices: getDevices() });
     if (req.method === 'GET' && url.pathname === '/api/history') return sendJson(res, 200, getHistory());
+    if (req.method === 'GET' && (url.pathname === '/card.svg' || url.pathname === '/badge.svg')) {
+      const stats = getStats();
+      const history = getHistory({ days: 30 });
+      const theme = url.searchParams.get('theme') || 'dark';
+      const mode = url.searchParams.get('mode') || 'pulse';
+      const svg = url.pathname === '/badge.svg'
+        ? renderPublicBadgeSvg(stats, history, { label: url.searchParams.get('label') || 'QuotaPulse' })
+        : (mode === 'wrapped'
+            ? renderWrappedCardSvg(stats, history, { theme })
+            : renderPulseCardSvg(stats, history, { theme }));
+      res.writeHead(200, {
+        'content-type': 'image/svg+xml; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'"
+      });
+      res.end(svg);
+      return;
+    }
 
     if (req.method === 'GET' && url.pathname === '/api/stats/stream') {
       const stats = getStats();
@@ -961,6 +983,21 @@ function createHub({
       try {
         const payload = await readJsonBody(req);
         const record = ingest(payload);
+        if (typeof evaluateRunawayBurn === 'function' && record?.limits) {
+          const cfg = resolveEffectiveNotificationConfig();
+          if (cfg?.enabled && cfg?.notifyOnRunaway) {
+            const evalRes = evaluateRunawayBurn({
+              limits: getStats().limits,
+              stats: getStats(),
+              state: nodeRunawayState,
+              options: { mutedProviders: cfg.mutedProviders }
+            });
+            nodeRunawayState = evalRes.nextState;
+            if (evalRes.events.length > 0 && notificationDispatcher) {
+              void notificationDispatcher.dispatchEvents(evalRes.events).catch(() => {});
+            }
+          }
+        }
         const response = { ok: true, deviceId: record.deviceId };
         return sendJson(res, 200, wantsMinimalResponse(req) ? response : { ...response, stats: getStats() });
       } catch (error) {

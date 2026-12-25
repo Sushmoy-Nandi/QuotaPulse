@@ -2106,3 +2106,111 @@ test('Worker POST /api/telegram/setup-webhook and POST /api/telegram/webhook enf
   assert.equal(outbound.length, 5);
   assert.match(outbound[4].url, /sendPhoto$/);
 });
+
+test('Worker /card.svg and /badge.svg gate on PUBLIC_STATS_ENABLED, scrub emails, and dispatch runaway burn alerts', async () => {
+  const botToken = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw';
+
+  // 1. Disabled public stats -> 404 for both SVG routes
+  const { hub: privateHub } = await createWorkerHub({
+    TOKEN_MONITOR_SECRET: 'shh',
+    PUBLIC_STATS_ENABLED: '0'
+  });
+  assert.equal((await privateHub.fetch(new Request('https://hub.example/card.svg'))).status, 404);
+  assert.equal((await privateHub.fetch(new Request('https://hub.example/badge.svg'))).status, 404);
+
+  // 2. Enabled public stats -> 200 image/svg+xml with zero email leakage + runaway alert on sudden drop
+  let currentMs = Date.parse('2026-12-25T15:00:00.000Z');
+  const { hub } = await createWorkerHub({
+    TOKEN_MONITOR_SECRET: 'shh',
+    PUBLIC_STATS_ENABLED: '1',
+    TOKEN_MONITOR_TELEGRAM_BOT_TOKEN: botToken
+  });
+  hub.now = () => currentMs;
+
+  const outbound = [];
+  hub.fetchImpl = async (url, init = {}) => {
+    outbound.push({ url: String(url), body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 99 } }), { status: 200 });
+  };
+
+  await hub.fetch(authedRequest('/api/notifications', {
+    method: 'PUT',
+    body: {
+      baseUpdatedAt: '',
+      config: {
+        enabled: true,
+        notifyOnReset: true,
+        notifyOnRunaway: true,
+        desktopEnabled: false,
+        telegramEnabled: true,
+        telegram: { chatIds: ['123456789'] }
+      }
+    }
+  }));
+
+  const resetsAt = '2026-12-25T19:00:00.000Z';
+  await hub.fetch(authedRequest('/api/ingest', {
+    method: 'POST',
+    headers: { 'x-token-monitor-response': 'minimal' },
+    body: {
+      deviceId: 'laptop',
+      hostname: 'secret-host',
+      updatedAt: new Date(currentMs).toISOString(),
+      periods: {
+        today: { totalTokens: 1_500_000, costUsd: 2.5, byModel: [{ model: 'gemini-4-neon', totalTokens: 1_500_000, costUsd: 2.5 }] },
+        month: { totalTokens: 25_000_000, costUsd: 34.0, byModel: [{ model: 'gemini-4-neon', totalTokens: 25_000_000, costUsd: 34.0 }] }
+      },
+      limits: {
+        updatedAt: new Date(currentMs).toISOString(),
+        providers: [{
+          provider: 'antigravity',
+          accountKey: 'ag-1',
+          accountEmail: 'private-user@example.com',
+          status: 'ok',
+          windows: [{ kind: 'session', label: 'Gemini 5-hour', usedPercent: 10, resetsAt, windowMinutes: 300 }]
+        }]
+      }
+    }
+  }));
+
+  const cardRes = await hub.fetch(new Request('https://hub.example/card.svg?theme=dark'));
+  assert.equal(cardRes.status, 200);
+  assert.match(cardRes.headers.get('content-type'), /image\/svg\+xml/);
+  const cardSvg = await cardRes.text();
+  assert.ok(cardSvg.startsWith('<svg '));
+  assert.match(cardSvg, /25M/);
+  assert.doesNotMatch(cardSvg, /private-user@example\.com/);
+  assert.doesNotMatch(cardSvg, /secret-host/);
+
+  const wrappedRes = await hub.fetch(new Request('https://hub.example/card.svg?mode=wrapped&theme=light'));
+  assert.equal(wrappedRes.status, 200);
+  assert.match(await wrappedRes.text(), /AI CODING WRAPPED/);
+
+  const badgeRes = await hub.fetch(new Request('https://hub.example/badge.svg'));
+  assert.equal(badgeRes.status, 200);
+  assert.match(await badgeRes.text(), /25M tok/);
+
+  // 3. Sudden +28% jump in 5 minutes triggers runaway_burn Telegram alert
+  currentMs += 5 * 60_000;
+  await hub.fetch(authedRequest('/api/ingest', {
+    method: 'POST',
+    headers: { 'x-token-monitor-response': 'minimal' },
+    body: {
+      deviceId: 'laptop',
+      updatedAt: new Date(currentMs).toISOString(),
+      limits: {
+        updatedAt: new Date(currentMs).toISOString(),
+        providers: [{
+          provider: 'antigravity',
+          accountKey: 'ag-1',
+          accountEmail: 'private-user@example.com',
+          status: 'ok',
+          windows: [{ kind: 'session', label: 'Gemini 5-hour', usedPercent: 38, resetsAt, windowMinutes: 300 }]
+        }]
+      }
+    }
+  }));
+  await hub.flushNotifications();
+  assert.equal(outbound.length, 1);
+  assert.match(outbound[0].body.caption || outbound[0].body.text || '', /Runaway/i);
+});

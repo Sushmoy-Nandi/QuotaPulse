@@ -12,6 +12,8 @@ import { deviceHistoryRevision, historyPreview, historyRevision } from './shared
 import hubBuildIdentity from './shared/hubBuildIdentity.js';
 import hubProtocol from './shared/hubProtocol.js';
 import mobileDashboard from './shared/hub/mobileDashboard.js';
+import runawayGuard from './shared/runawayGuard.js';
+import svgCard from './shared/svgCard.js';
 import notifyConfig from './shared/notifications/config.js';
 import advisors from './shared/notifications/advisors.js';
 import resetDetector from './shared/notifications/resetDetector.js';
@@ -131,6 +133,7 @@ const NOTIFICATIONS_HISTORY_KEY = 'notifications:history';
 const NOTIFICATIONS_BUDGET_KEY = 'notifications:budget';
 const NOTIFICATIONS_DIGEST_KEY = 'notifications:digest';
 const NOTIFICATIONS_MUTES_KEY = 'notifications:mutes';
+const NOTIFICATIONS_RUNAWAY_KEY = 'notifications:runaway';
 const MAX_SSE_ANNOUNCED_CYCLES = 500;
 
 function sseFormat(event, data) {
@@ -283,6 +286,11 @@ export class HubDO {
     return stored && typeof stored === 'object' && !Array.isArray(stored)
       ? stored
       : { notifiedCycles: {} };
+  }
+
+  async getNotificationRunawayState() {
+    const stored = await this.state.storage.get(NOTIFICATIONS_RUNAWAY_KEY);
+    return runawayGuard.normalizeRunawayGuardState(stored);
   }
 
   async getNotificationDigestState() {
@@ -736,6 +744,7 @@ export class HubDO {
   async handleLimitResets(prevLimits) {
     let dispatchJob = null;
     let budgetJob = null;
+    let runawayJob = null;
     let savedLimits = null;
     let savedState = null;
     let savedMutes = null;
@@ -827,11 +836,36 @@ export class HubDO {
         }
       }
 
+      let nextRunawayStateToSave = null;
+      if (effectiveConfig.enabled && effectiveConfig.notifyOnRunaway && hasExternalChannel) {
+        const runawayState = await this.getNotificationRunawayState();
+        const runawayEvaluated = runawayGuard.evaluateRunawayBurn({
+          limits: nextLimits,
+          stats: nextStats,
+          state: runawayState,
+          options: {
+            nowMs,
+            mutedProviders: this.effectiveDetectorOptions(effectiveConfig, savedMutes).mutedProviders
+          }
+        });
+        nextRunawayStateToSave = runawayEvaluated.nextState;
+        if (runawayEvaluated.events.length > 0) {
+          runawayJob = {
+            events: runawayEvaluated.events,
+            effectiveConfig,
+            secrets
+          };
+        }
+      }
+
       try {
         await this.state.storage.put(NOTIFICATIONS_STATE_KEY, stateToSave);
         savedState = stateToSave;
         if (nextBudgetStateToSave) {
           await this.state.storage.put(NOTIFICATIONS_BUDGET_KEY, nextBudgetStateToSave);
+        }
+        if (nextRunawayStateToSave) {
+          await this.state.storage.put(NOTIFICATIONS_RUNAWAY_KEY, nextRunawayStateToSave);
         }
       } catch (error) {
         if (dispatchJob) {
@@ -839,6 +873,7 @@ export class HubDO {
           dispatchJob = null;
         }
         budgetJob = null;
+        runawayJob = null;
         throw error;
       }
     });
@@ -859,6 +894,20 @@ export class HubDO {
         budgetJob.effectiveConfig,
         budgetJob.secrets
       );
+    }
+
+    if (runawayJob) {
+      const dispatcher = this.getNotificationDispatcher(runawayJob.effectiveConfig, runawayJob.secrets);
+      const task = Promise.resolve()
+        .then(() => dispatcher.dispatchEvents(runawayJob.events))
+        .catch(() => {})
+        .finally(() => {
+          this.pendingNotificationDeliveries.delete(task);
+        });
+      this.pendingNotificationDeliveries.add(task);
+      if (typeof this.state?.waitUntil === 'function') {
+        this.state.waitUntil(task);
+      }
     }
 
     await this.syncNotificationAlarm({
@@ -1039,6 +1088,49 @@ export class HubDO {
         periods: publicPeriods(periods),
         ...rest
       }, { 'cache-control': 'public, max-age=15, s-maxage=15' }, request);
+    }
+
+    if (
+      (request.method === 'GET' || request.method === 'HEAD')
+      && (url.pathname === '/card.svg' || url.pathname === '/badge.svg' || url.pathname === '/api/public/card.svg' || url.pathname === '/api/public/badge.svg')
+    ) {
+      if (!this.publicStatsEnabled) return textResponse(404, 'Not found');
+      const devices = await this.listDevices();
+      const rawStats = aggregateDevices(devices, this.staleAfterMs, this.nowMs());
+      const publicSafeStats = {
+        deviceCount: devices.length,
+        periods: publicPeriods(rawStats.periods),
+        limits: publicLimits(rawStats.limits)
+      };
+      const rawHistory = aggregateHistory(devices, { days: 30, nowMs: this.nowMs() });
+      const publicHistory = {
+        daily: (Array.isArray(rawHistory?.daily) ? rawHistory.daily : []).map((d) => ({
+          date: d.date,
+          tokens: d.tokens,
+          cost: d.cost
+        })),
+        summary: {
+          currentStreak: rawHistory?.summary?.currentStreak || 0
+        }
+      };
+      const theme = url.searchParams.get('theme') || 'dark';
+      const mode = url.searchParams.get('mode') || 'pulse';
+      const isBadge = url.pathname.endsWith('/badge.svg');
+      const svg = isBadge
+        ? svgCard.renderPublicBadgeSvg(publicSafeStats, publicHistory, { label: url.searchParams.get('label') || 'QuotaPulse' })
+        : (mode === 'wrapped'
+            ? svgCard.renderWrappedCardSvg(publicSafeStats, publicHistory, { theme })
+            : svgCard.renderPulseCardSvg(publicSafeStats, publicHistory, { theme }));
+      return new Response(request.method === 'HEAD' ? null : svg, {
+        status: 200,
+        headers: {
+          'content-type': 'image/svg+xml; charset=utf-8',
+          'cache-control': 'public, max-age=60, s-maxage=60',
+          'x-content-type-options': 'nosniff',
+          'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+          ...CORS_HEADERS
+        }
+      });
     }
 
     // Interactive Telegram Bot webhook authenticates via Telegram's

@@ -118,6 +118,51 @@
           <div id="dashWeeklyInsights" class="dash-insights-body"></div>
         </div>
       </div>
+
+      <div id="dashPowerToolsPanel" class="dash-insight-panel dash-power-panel">
+        <div class="dash-insight-head dash-power-head">
+          <div class="dash-rot-title-wrap">
+            <div class="dash-breakdown-title">Copilot Power Tools</div>
+            <span id="dashPowerStatus" class="dash-insight-meta">Ctrl+Shift+H for instant Handoff Capsule</span>
+          </div>
+          <div class="dash-power-actions">
+            <button id="dashHandoffBtn" class="dash-action-btn" type="button">Copy Handoff Capsule</button>
+            <button id="dashMcpBtn" class="dash-action-btn" type="button">Copy MCP Config</button>
+            <button id="dashWrappedBtn" class="dash-action-btn" type="button">Save Wrapped SVG</button>
+          </div>
+        </div>
+        <div class="dash-power-grid">
+          <div class="dash-sub-card">
+            <div class="dash-sub-head">
+              <span class="dash-sub-title">5-Hour Clock Optimizer</span>
+              <div class="dash-clock-inputs">
+                <select id="dashClockStart" class="dash-mini-select" aria-label="Workday start">
+                  <option value="8">8 AM</option>
+                  <option value="9">9 AM</option>
+                  <option value="10" selected>10 AM</option>
+                  <option value="12">12 PM</option>
+                  <option value="14">2 PM</option>
+                </select>
+                <span class="dash-insight-meta">–</span>
+                <select id="dashClockEnd" class="dash-mini-select" aria-label="Workday end">
+                  <option value="20">8 PM</option>
+                  <option value="22">10 PM</option>
+                  <option value="24" selected>12 AM</option>
+                  <option value="2">2 AM</option>
+                </select>
+              </div>
+            </div>
+            <div id="dashClockBody" class="dash-sub-body"></div>
+          </div>
+          <div class="dash-sub-card">
+            <div class="dash-sub-head">
+              <span class="dash-sub-title">Git Commit × Token Profiler</span>
+              <button id="dashGitPickBtn" class="dash-mini-btn" type="button">Select Repo</button>
+            </div>
+            <div id="dashGitBody" class="dash-sub-body"></div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <div id="dashEmpty" class="dash-empty hidden" data-i18n="dashboard.empty">No usage history yet</div>

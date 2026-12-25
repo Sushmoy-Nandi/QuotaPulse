@@ -5,6 +5,7 @@
 // config.telegram.chatIds and redacts bot tokens from all errors/diagnostics.
 
 const { LIMIT_PROVIDER_LABELS } = require('../limits/providers');
+const { buildClockStrategy } = require('../clockOptimizer');
 const {
   buildDigestReport,
   buildRotationPlan,
@@ -42,6 +43,7 @@ const TELEGRAM_BOT_COMMANDS = Object.freeze([
   Object.freeze({ command: 'today', description: "Today's token usage and spend" }),
   Object.freeze({ command: 'next', description: 'Upcoming quota reset countdowns' }),
   Object.freeze({ command: 'plan', description: 'Zero-downtime account rotation shift map' }),
+  Object.freeze({ command: 'clock', description: 'Optimal 5-hour rolling window prime schedule' }),
   Object.freeze({ command: 'mute', description: 'Temporarily mute a provider (e.g. /mute claude 2h)' }),
   Object.freeze({ command: 'unmute', description: 'Unmute a provider or all providers' }),
   Object.freeze({ command: 'help', description: 'Show available QuotaPulse commands' })
@@ -611,6 +613,46 @@ function formatPlanReply(limits, config, msg, nowMs, args = []) {
   };
 }
 
+function formatClockReply(limits, config, msg, nowMs, args = []) {
+  let workStartHour = 10;
+  let workEndHour = 24;
+  for (const rawArg of args) {
+    const m = /^(\d{1,2})\s*[-–:]\s*(\d{1,2})$/.exec(cleanText(rawArg));
+    if (m) {
+      workStartHour = Number(m[1]);
+      workEndHour = Number(m[2]);
+    }
+  }
+  const strat = buildClockStrategy(limits, {
+    nowMs,
+    workStartHour,
+    workEndHour,
+    timeZone: config.timeZone
+  });
+  const title = msg.botClockTitle || '5-Hour Clock Strategy';
+  const htmlLines = [
+    `⏰ <b>${escapeHtml(title)} (${escapeHtml(strat.workday.startLabel)} – ${escapeHtml(strat.workday.endLabel)})</b>`,
+    `⚡ <b>${strat.capacityMultiplier}×</b> capacity · ${strat.optimalTotalCycles} cycles (${strat.extraCyclesUnlocked > 0 ? `+${strat.extraCyclesUnlocked} unlocked` : `every ${strat.resetCadenceHours}h`})`,
+    '━━━━━━━━━━━━━━━━━━'
+  ];
+  const textLines = [
+    `${title} (${strat.workday.startLabel} - ${strat.workday.endLabel})`,
+    `${strat.capacityMultiplier}x capacity · ${strat.optimalTotalCycles} cycles`,
+    '━━━━━━━━━━━━━━━━━━'
+  ];
+  for (const row of strat.schedule) {
+    const acct = row.accountDisplay ? ` (${row.accountDisplay})` : '';
+    htmlLines.push(
+      `▸ <b>${escapeHtml(row.shortLabel)}</b>${escapeHtml(acct)} → Prime <code>${escapeHtml(row.primeLabel)}</code> · 1st reset <code>${escapeHtml(row.firstResetLabel)}</code>\n    <i>${escapeHtml(row.liveAction)}</i>`
+    );
+    textLines.push(`${row.shortLabel}${acct}: Prime ${row.primeLabel} (1st reset ${row.firstResetLabel}) — ${row.liveAction}`);
+  }
+  return {
+    html: htmlLines.join('\n'),
+    text: textLines.join('\n')
+  };
+}
+
 function handleTelegramWebhookUpdate(update, {
   stats = null,
   limits = null,
@@ -684,6 +726,11 @@ function handleTelegramWebhookUpdate(update, {
     replyHtml = out.html;
     replyText = out.text;
     callbackToast = msg.botPlanTitle;
+  } else if (command === 'clock') {
+    const out = formatClockReply(effectiveLimits, normalizedConfig, msg, safeNowMs, args);
+    replyHtml = out.html;
+    replyText = out.text;
+    callbackToast = msg.botClockTitle || '5-Hour Clock Strategy';
   } else if (command === 'mute') {
     const providerId = resolveProviderId(args[0]);
     const duration = parseMuteDuration(args[1]);

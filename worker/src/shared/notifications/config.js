@@ -71,6 +71,7 @@ const DEFAULT_NOTIFICATION_CONFIG = Object.freeze({
   preResetMinRemainingPercent: DEFAULT_PRE_RESET_MIN_REMAINING_PERCENT,
   notifyOnBurnRate: false,
   burnRateLeadMinutes: DEFAULT_BURN_RATE_LEAD_MINUTES,
+  notifyOnRunaway: false,
   desktopEnabled: true,
   emailEnabled: false,
   telegramEnabled: false,
@@ -821,6 +822,7 @@ function normalizeNotificationConfig(input) {
     ),
     notifyOnBurnRate: Boolean(raw.notifyOnBurnRate),
     burnRateLeadMinutes: clampInteger(raw.burnRateLeadMinutes, 5, 720, DEFAULT_BURN_RATE_LEAD_MINUTES),
+    notifyOnRunaway: Boolean(raw.notifyOnRunaway),
     desktopEnabled: raw.desktopEnabled !== undefined ? Boolean(raw.desktopEnabled) : true,
     emailEnabled: Boolean(raw.emailEnabled),
     telegramEnabled: Boolean(raw.telegramEnabled),
@@ -1239,6 +1241,7 @@ function notificationConfigFromEnv(env = {}) {
   const notifyOnThreshold = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_ON_THRESHOLD);
   const notifyOnPreReset = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_ON_PRE_RESET);
   const notifyOnBurnRate = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_ON_BURN_RATE);
+  const notifyOnRunaway = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_ON_RUNAWAY);
   const desktopEnabled = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_DESKTOP);
   const emailEnabled = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_EMAIL);
   const telegramEnabled = parseEnvBoolean(source.TOKEN_MONITOR_NOTIFY_TELEGRAM);
@@ -1270,6 +1273,7 @@ function notificationConfigFromEnv(env = {}) {
     ...(source.TOKEN_MONITOR_NOTIFY_PRE_RESET_MIN_REMAINING !== undefined ? { preResetMinRemainingPercent: source.TOKEN_MONITOR_NOTIFY_PRE_RESET_MIN_REMAINING } : {}),
     ...(notifyOnBurnRate !== undefined ? { notifyOnBurnRate } : {}),
     ...(source.TOKEN_MONITOR_NOTIFY_BURN_RATE_LEAD_MINUTES !== undefined ? { burnRateLeadMinutes: source.TOKEN_MONITOR_NOTIFY_BURN_RATE_LEAD_MINUTES } : {}),
+    ...(notifyOnRunaway !== undefined ? { notifyOnRunaway } : {}),
     ...(desktopEnabled !== undefined ? { desktopEnabled } : {}),
     ...(emailEnabled !== undefined ? { emailEnabled } : {}),
     ...(telegramEnabled !== undefined ? { telegramEnabled } : {}),

@@ -181,6 +181,9 @@ function resolveEventSeverity(event) {
     }
     return 'warning';
   }
+  if (eventType === 'runaway_burn') {
+    return 'exhausted';
+  }
   if (eventType === 'pre_reset' || eventType === 'burn_rate') {
     return 'warning';
   }

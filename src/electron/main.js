@@ -4,9 +4,14 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const os = require('node:os');
 const path = require('node:path');
-const { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, net, Notification, screen, session, shell, systemPreferences } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, net, Notification, powerMonitor, screen, session, shell, systemPreferences } = require('electron');
 const { autoUpdater } = require('electron-updater');
+const { buildClockStrategy } = require('../shared/clockOptimizer');
 const { defaultDeviceId, generateHubSecret, lanIpv4Addresses, loadDotEnv, pidFilePath, readJson, sharedDataDir } = require('../shared/config');
+const { profileGitCommits } = require('../shared/gitCommitProfiler');
+const { buildHandoffCapsule } = require('../shared/handoffCapsule');
+const { mcpClientConfigSnippet } = require('../shared/mcpServer');
+const { renderWrappedCardSvg } = require('../shared/svgCard');
 const {
   CredentialStore,
   credentialSettingsForRenderer,
@@ -4726,6 +4731,23 @@ function startLocalCollector() {
           .handleLocalStatsUpdate(visibleSummary, { settings, hubMode: 'local' })
           .catch((error) => console.warn(`[notifications] local stats update failed: ${error?.message || error}`));
       }
+      if (visibleSummary) {
+        let idleSeconds = 0;
+        try {
+          if (powerMonitor && typeof powerMonitor.getSystemIdleTime === 'function') {
+            idleSeconds = Math.max(0, Number(powerMonitor.getSystemIdleTime()) || 0);
+          }
+        } catch (_) {}
+        void ensureNotificationService()
+          .checkRunawayBurn({
+            limits: visibleSummary.limits,
+            stats: visibleSummary,
+            idleSeconds,
+            settings,
+            hubMode: localNotifyEligible ? 'local' : (settings?.hubMode || 'client')
+          })
+          .catch((error) => console.warn(`[notifications] runaway guard check failed: ${error?.message || error}`));
+      }
     },
     onDiagnosticEvent: recordDiagnosticEvent,
     onError: (error, reason) => sendStatus(false, { reason: `${reason}:${error.message}` })
@@ -5537,12 +5559,43 @@ function sendAntigravityAccountsPush() {
   try { mainWindow.webContents.send('antigravity:accounts', antigravityAccountsForRenderer()); } catch (_) {}
 }
 
+let registeredHandoffShortcut = '';
+let lastHandoffRepoDir = '';
+
 function unregisterWindowToggleShortcut() {
   if (registeredWindowToggleShortcut) {
     try { globalShortcut.unregister(registeredWindowToggleShortcut); } catch (_) {}
   }
   registeredWindowToggleShortcut = '';
   windowToggleShortcutRegistered = false;
+  if (registeredHandoffShortcut) {
+    try { globalShortcut.unregister(registeredHandoffShortcut); } catch (_) {}
+  }
+  registeredHandoffShortcut = '';
+}
+
+async function triggerGlobalHandoffCapsule() {
+  try {
+    const stats = await fetchStats().catch(() => localStats);
+    const repoDir = lastHandoffRepoDir || settings?.handoffRepoDir || process.cwd();
+    const capsule = buildHandoffCapsule({
+      cwd: repoDir,
+      limits: stats?.limits || null
+    });
+    clipboard.writeText(capsule.prompt);
+    const rec = capsule.quota?.recommendedNext;
+    const body = rec
+      ? `Copied ${capsule.workspace}${capsule.branch ? ` (${capsule.branch})` : ''} — paste into ${rec.providerLabel || rec.provider} (${Math.round(rec.remainingPercent)}% left).`
+      : `Copied sanitized handoff prompt for ${capsule.workspace} (${capsule.changedFileCount} changed files).`;
+    showNativeDesktopNotification({
+      title: 'QuotaPulse Handoff Capsule Copied',
+      body,
+      provider: rec?.provider || 'quotapulse',
+      includeLogo: true
+    });
+  } catch (error) {
+    console.warn(`[handoff] global shortcut failed: ${error?.message || error}`);
+  }
 }
 
 function handleWindowToggleShortcut() {
@@ -5735,6 +5788,18 @@ function configureWindowToggleShortcut() {
   unregisterWindowToggleShortcut();
   const shortcut = normalizeWindowToggleShortcut(settings?.windowToggleShortcut);
   settings.windowToggleShortcut = shortcut;
+  if (app.isReady()) {
+    const handoffShortcut = typeof settings?.handoffShortcut === 'string' && settings.handoffShortcut.trim()
+      ? settings.handoffShortcut.trim()
+      : 'CommandOrControl+Shift+H';
+    if (handoffShortcut && handoffShortcut !== shortcut) {
+      try {
+        if (globalShortcut.register(handoffShortcut, () => { void triggerGlobalHandoffCapsule(); })) {
+          registeredHandoffShortcut = handoffShortcut;
+        }
+      } catch (_) {}
+    }
+  }
   if (!shortcut || !app.isReady()) return false;
   try {
     windowToggleShortcutRegistered = globalShortcut.register(shortcut, handleWindowToggleShortcut);
@@ -8486,6 +8551,94 @@ app.whenReady().then(() => {
     const picked = registerApprovedExportDir(result.filePaths[0]);
     if (!picked) return { ok: false, canceled: false, error: 'unsupported-path' };
     return { ok: true, dir: picked };
+  });
+  ipcMain.handle('tools:handoffCapsule', async (_event, options = {}) => {
+    let targetDir = typeof options?.cwd === 'string' && options.cwd.trim()
+      ? options.cwd.trim()
+      : (lastHandoffRepoDir || settings?.handoffRepoDir || process.cwd());
+    if (options?.pickDir) {
+      const picked = await dialog.showOpenDialog({
+        title: 'Select Git Repository for Handoff Capsule',
+        properties: ['openDirectory'],
+        defaultPath: targetDir
+      });
+      if (picked.canceled || !picked.filePaths[0]) return { ok: false, canceled: true };
+      targetDir = picked.filePaths[0];
+    }
+    lastHandoffRepoDir = targetDir;
+    const stats = await fetchStats().catch(() => localStats);
+    const capsule = buildHandoffCapsule({
+      cwd: targetDir,
+      limits: stats?.limits || null,
+      taskNote: typeof options?.taskNote === 'string' ? options.taskNote : '',
+      includeDiff: options?.includeDiff !== false
+    });
+    if (options?.copy !== false) {
+      clipboard.writeText(capsule.prompt);
+    }
+    return capsule;
+  });
+  ipcMain.handle('tools:clockStrategy', async (_event, options = {}) => {
+    const stats = await fetchStats().catch(() => localStats);
+    const timeZone = settings?.notifications?.timeZone || '';
+    return buildClockStrategy(stats?.limits || null, {
+      workStartHour: options?.workStartHour,
+      workEndHour: options?.workEndHour,
+      windowHours: options?.windowHours,
+      timeZone
+    });
+  });
+  ipcMain.handle('tools:gitProfile', async (_event, options = {}) => {
+    let targetDir = typeof options?.cwd === 'string' && options.cwd.trim()
+      ? options.cwd.trim()
+      : (lastHandoffRepoDir || settings?.handoffRepoDir || process.cwd());
+    if (options?.pickDir) {
+      const picked = await dialog.showOpenDialog({
+        title: 'Select Git Repository for Commit Cost Profiler',
+        properties: ['openDirectory'],
+        defaultPath: targetDir
+      });
+      if (picked.canceled || !picked.filePaths[0]) return { ok: false, canceled: true };
+      targetDir = picked.filePaths[0];
+    }
+    lastHandoffRepoDir = targetDir;
+    const stats = await fetchStats().catch(() => localStats);
+    const history = await getDashboardHistory({ days: 90 }).catch(() => null);
+    return profileGitCommits({
+      cwd: targetDir,
+      stats,
+      history,
+      limit: Number(options?.limit) || 15
+    });
+  });
+  ipcMain.handle('tools:mcpConfig', async (_event, options = {}) => {
+    const snippet = mcpClientConfigSnippet('quotapulse');
+    if (options?.copy) clipboard.writeText(snippet);
+    return { ok: true, snippet };
+  });
+  ipcMain.handle('tools:wrappedSvg', async (_event, options = {}) => {
+    const stats = await fetchStats().catch(() => localStats);
+    const history = await getDashboardHistory({ days: 30 }).catch(() => null);
+    const theme = options?.theme === 'light' ? 'light' : 'dark';
+    const svg = renderWrappedCardSvg(stats, history, { theme });
+    if (options?.save) {
+      const baseDir = settings.exportDir || app.getPath('downloads') || app.getPath('home');
+      const result = await dialog.showSaveDialog({
+        defaultPath: path.join(baseDir, `quotapulse-wrapped-${new Date().toISOString().slice(0, 7)}.svg`),
+        filters: [{ name: 'SVG Image', extensions: ['svg'] }]
+      });
+      if (result.canceled || !result.filePath) return { ok: false, canceled: true, svg };
+      await fs.promises.writeFile(result.filePath, svg, 'utf8');
+      return { ok: true, filePath: result.filePath, svg };
+    }
+    const hubUrl = typeof settings?.hubUrl === 'string' ? settings.hubUrl.trim().replace(/\/+$/, '') : '';
+    return {
+      ok: true,
+      svg,
+      readmeSnippet: hubUrl
+        ? `![QuotaPulse](${hubUrl}/card.svg?theme=${theme})`
+        : ''
+    };
   });
   function sanitizeExportFilename(rawName, ext, fallback) {
     const base = path.basename(String(rawName || '')).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim();
