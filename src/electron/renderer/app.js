@@ -7355,11 +7355,15 @@ function applyAppearanceSettings(settings) {
   document.body.classList.remove('is-windows-glass');
   
   const isMac = !isWindows && (state.appInfo?.platform === 'darwin' || navigator.userAgent.toLowerCase().includes('macintosh'));
+  const isLinux = !isWindows && !isMac;
   document.documentElement.classList.toggle('is-windows', isWindows);
   document.body.classList.toggle('is-windows', isWindows);
   
   document.documentElement.classList.toggle('is-mac', isMac);
   document.body.classList.toggle('is-mac', isMac);
+
+  document.documentElement.classList.toggle('is-linux', isLinux);
+  document.body.classList.toggle('is-linux', isLinux);
   
   document.documentElement.classList.toggle('is-mac-legacy', isMacLegacyRadius);
   document.body.classList.toggle('is-mac-legacy', isMacLegacyRadius);

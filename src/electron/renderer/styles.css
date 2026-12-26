@@ -636,6 +636,55 @@ html.is-mac:not(.floating-bubble-collapsed-left):not(.floating-bubble-collapsed-
   pointer-events: none;
   transition-delay: 0ms;
 }
+/* Windows and Linux do not have native traffic lights, so keep the universal
+   pin / minimize / close buttons always visible on the top right beside tabs. */
+html:is(.is-windows, .is-linux):not(.floating-bubble-collapsed-left):not(.floating-bubble-collapsed-right) .shell:not(.tray-mode) .title-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+}
+html:is(.is-windows, .is-linux):not(.floating-bubble-collapsed-left):not(.floating-bubble-collapsed-right) .shell:not(.tray-mode) .actions-hotspot {
+  display: none;
+}
+html:is(.is-windows, .is-linux):not(.floating-bubble-collapsed-left):not(.floating-bubble-collapsed-right) .shell:not(.tray-mode):not(.settings-open) .title-controls .tabs {
+  position: relative;
+  inset: auto;
+  flex: 0 0 140px;
+  width: 140px;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  transition-delay: 0ms;
+}
+html:is(.is-windows, .is-linux):not(.floating-bubble-collapsed-left):not(.floating-bubble-collapsed-right) .shell:not(.tray-mode) .period-menu {
+  left: 4px;
+  right: auto;
+}
+html:is(.is-windows, .is-linux):not(.floating-bubble-collapsed-left):not(.floating-bubble-collapsed-right) .shell:not(.tray-mode) .window-actions {
+  position: relative;
+  top: auto;
+  right: auto;
+  width: auto;
+  flex: 0 0 auto;
+  gap: 4px;
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  transition-delay: 0ms;
+}
+html:is(.is-windows, .is-linux):not(.floating-bubble-collapsed-left):not(.floating-bubble-collapsed-right) .shell:not(.tray-mode) .window-actions .icon-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+html:is(.is-windows, .is-linux):not(.floating-bubble-collapsed-left):not(.floating-bubble-collapsed-right) .shell:not(.tray-mode) #closeButton:hover {
+  border-color: rgba(var(--red-rgb), 0.9);
+  background: rgba(var(--red-rgb), 0.85);
+  color: #fff;
+}
 .icon-button, .refresh-button, .settings-actions button, .shortcut-recorder button, .tab, .mode-button, .home-empty-action, .home-module-empty-action {
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -3217,7 +3266,7 @@ html.is-windows .settings-panel select option {
   gap: 8px;
   overflow: hidden auto;
   overflow-x: hidden;
-  padding: 0 2px 6px 0;
+  padding: 2px 0 6px;
   scrollbar-width: none;
 }
 .breakdown::-webkit-scrollbar { width: 0; height: 0; }
@@ -3239,7 +3288,7 @@ html.is-windows .settings-panel select option {
   align-content: start;
   gap: 10px;
   overflow: hidden auto;
-  padding: 0 2px 4px 0;
+  padding: 2px 0 6px;
   scrollbar-width: none;
 }
 .home-panel::-webkit-scrollbar { width: 0; height: 0; }
@@ -4222,7 +4271,7 @@ html.is-windows .settings-panel select option {
   align-content: start;
   gap: 10px;
   overflow: hidden auto;
-  padding: 0 2px 4px 0;
+  padding: 2px 0 6px;
   scrollbar-width: none;
 }
 .limits-panel::-webkit-scrollbar { width: 0; height: 0; }
@@ -4235,7 +4284,7 @@ html.is-windows .settings-panel select option {
   align-content: start;
   gap: 10px;
   overflow: hidden auto;
-  padding: 0 2px 4px 0;
+  padding: 2px 0 6px;
   scrollbar-width: none;
 }
 .service-status-panel::-webkit-scrollbar { width: 0; height: 0; }
@@ -4248,7 +4297,7 @@ html.is-windows .settings-panel select option {
   align-content: start;
   gap: 10px;
   overflow: hidden auto;
-  padding: 0 2px 4px 0;
+  padding: 2px 0 6px;
   scrollbar-width: none;
 }
 .dashboard-panel::-webkit-scrollbar { width: 0; height: 0; }
@@ -4723,26 +4772,26 @@ html.is-windows .w-dash-select option {
   display: grid;
   min-width: 0;
   gap: 11px;
-  padding: 13px 14px;
+  padding: 14px 16px;
   border: 1px solid rgba(var(--line-rgb), 0.11);
   border-radius: 16px;
   background: var(--surface-sheen), rgba(var(--panel-rgb), 0.88);
   box-shadow: var(--elev-card);
   transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out), transform 160ms var(--ease-out);
 }
-.limits-panel .limit-row[data-limit-status="ok"] { --card-tint-rgb: var(--success-rgb); }
-.limits-panel .limit-row[data-limit-status="unauthorized"] { --card-tint-rgb: var(--orange-rgb); }
-.limits-panel .limit-row[data-limit-status="rateLimited"],
-.limits-panel .limit-row[data-limit-status="sourceRateLimited"] { --card-tint-rgb: var(--yellow-rgb); }
-.limits-panel .limit-row[data-limit-status="error"] { --card-tint-rgb: var(--red-rgb); }
-.limits-panel .limit-row:is([data-limit-status="ok"], [data-limit-status="unauthorized"], [data-limit-status="rateLimited"], [data-limit-status="sourceRateLimited"], [data-limit-status="error"]) {
+.limits-panel .limit-row:not(.limit-account-row)[data-limit-status="ok"] { --card-tint-rgb: var(--success-rgb); }
+.limits-panel .limit-row:not(.limit-account-row)[data-limit-status="unauthorized"] { --card-tint-rgb: var(--orange-rgb); }
+.limits-panel .limit-row:not(.limit-account-row)[data-limit-status="rateLimited"],
+.limits-panel .limit-row:not(.limit-account-row)[data-limit-status="sourceRateLimited"] { --card-tint-rgb: var(--yellow-rgb); }
+.limits-panel .limit-row:not(.limit-account-row)[data-limit-status="error"] { --card-tint-rgb: var(--red-rgb); }
+.limits-panel .limit-row:not(.limit-account-row):is([data-limit-status="ok"], [data-limit-status="unauthorized"], [data-limit-status="rateLimited"], [data-limit-status="sourceRateLimited"], [data-limit-status="error"]) {
   background:
     radial-gradient(ellipse 75% 65% at 92% 0%, rgba(var(--card-tint-rgb), 0.11), transparent 68%),
     var(--surface-sheen),
     rgba(var(--panel-rgb), 0.9);
   box-shadow: inset 0 1px 0 rgba(var(--card-tint-rgb), 0.28), var(--elev-card);
 }
-.limits-panel .limit-row:hover {
+.limits-panel .limit-row:not(.limit-account-row):hover {
   border-color: rgba(var(--line-rgb), 0.22);
   box-shadow: var(--elev-card-hover);
   transform: translateY(-1px);
@@ -4750,9 +4799,9 @@ html.is-windows .w-dash-select option {
 /* Unsigned / empty provider rows sit quietly at compact height so live quota
    instruments stay above the fold. renderProviderWindows() always appends an
    empty .limit-windows node, so match actual .limit-window children instead. */
-.limit-row:not(.limit-row-group):not(:has(.limit-window)) {
+.limit-row:not(.limit-row-group):not(.limit-account-row):not(:has(.limit-window)) {
   gap: 0;
-  padding: 10px 14px;
+  padding: 10px 16px;
   background: rgba(var(--panel-rgb), 0.48);
   box-shadow: none;
 }
@@ -4763,7 +4812,7 @@ html.is-windows .w-dash-select option {
 .limit-row .limit-meta:empty {
   display: none;
 }
-.limits-panel .limit-row:not(.limit-row-group):not(:has(.limit-window)) .limit-name {
+.limits-panel .limit-row:not(.limit-row-group):not(.limit-account-row):not(:has(.limit-window)) .limit-name {
   color: var(--text-secondary);
   font-weight: 500;
 }
@@ -4853,7 +4902,8 @@ html.is-windows .w-dash-select option {
 }
 .limit-windows {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-width: 0;
   gap: 10px;
 }
 /* When a provider only exposes a single window (e.g. Grok Monthly), let it
@@ -4997,6 +5047,7 @@ html.is-windows .w-dash-select option {
    separator rule in the gap it opens above itself. */
 .limit-account-list {
   display: grid;
+  min-width: 0;
   gap: 0;
 }
 .limit-live-badge {
@@ -5136,8 +5187,19 @@ html.is-windows .limit-live-badge {
   }
 }
 .limit-account-row {
+  gap: 8px;
   padding: 0;
+  border: 0;
   border-bottom: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.limit-account-row:hover {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  transform: none;
 }
 /* Accounts sit one tier below providers, so they get their own separator that
    reads as weaker than the provider rule: half its alpha, and feathered at both
@@ -5160,8 +5222,8 @@ html.is-windows .limit-live-badge {
    selector reaches no third case. */
 .limit-account-row + .limit-account-row {
   position: relative;
-  margin-top: 10px;
-  padding-top: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
 }
 .limit-account-row + .limit-account-row::before,
 .codex-reset-forecast::before {
@@ -6893,7 +6955,7 @@ html.native-liquid-glass .view-switcher-menu-item { border-radius: 9px; }
   font-size: 11px;
 }
 
-.trends-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding-right: 2px; overflow: hidden; }
+.trends-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 2px 0 4px; overflow: hidden; }
 .trends-card {
   flex: 1 1 auto;
   min-height: 0;
@@ -9113,8 +9175,11 @@ html.native-liquid-glass .view-switcher-menu-item { border-radius: 9px; }
    The handful of elements that animate out instead of disappearing override it
    from their own, more specific, `.hidden` rule. */
 .rotation-panel {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   margin: 0;
-  padding: 13px 14px;
+  padding: 14px 16px;
   border-radius: 16px;
   border: 1px solid rgba(var(--line-rgb), 0.11);
   background:
@@ -9169,6 +9234,7 @@ html.native-liquid-glass .view-switcher-menu-item { border-radius: 9px; }
   display: flex;
   align-items: stretch;
   width: 100%;
+  min-width: 0;
   height: 22px;
   border-radius: 10px;
   overflow: hidden;
@@ -9206,7 +9272,8 @@ html.native-liquid-glass .view-switcher-menu-item { border-radius: 9px; }
 }
 .rotation-flow {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  min-width: 0;
   gap: 6px;
 }
 .rotation-step {
