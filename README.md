@@ -15,12 +15,23 @@
 
   <p>
     <a href="https://sushmoy-nandi.github.io/QuotaPulse/">Website</a> &middot;
+    <a href="https://sushmoy-nandi.github.io/QuotaPulse/presentation.html">Slides</a> &middot;
     <a href="#setup-with-your-ai-coding-agent">Setup with AI Agent</a> &middot;
     <a href="#download--install">Download</a> &middot;
     <a href="#quick-setup-guide">Quick Setup</a> &middot;
     <a href="#deploy-a-free-247-cloudflare-worker-hub-optional">24/7 Cloud Hub &amp; Bot</a> &middot;
     <a href="#key-features">Features</a> &middot;
     <a href="#run-from-source">CLI &amp; Source</a>
+  </p>
+
+  <br />
+
+  <p>
+    <a href="https://sushmoy-nandi.github.io/QuotaPulse/presentation.html">
+      <img src="docs/assets/presentation-deck.gif" alt="QuotaPulse v0.68.3 12-slide presentation preview" width="880" />
+    </a>
+    <br />
+    <sub><strong>Live 12-slide product walkthrough</strong> &mdash; click the preview to open the <a href="https://sushmoy-nandi.github.io/QuotaPulse/presentation.html">interactive presentation</a> (Shift Map, 24h Clock Optimizer, Speaker Notes &amp; PDF export) or <a href="https://sushmoy-nandi.github.io/QuotaPulse/presentation.html?autoplay=1">start in Auto-Play mode</a>.</sub>
   </p>
 </div>
 
