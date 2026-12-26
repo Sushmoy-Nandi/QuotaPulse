@@ -4,7 +4,7 @@
   <p><strong>Live AI token, cost &amp; quota monitor with rich Telegram, Discord, Slack, Email &amp; Desktop alerts, interactive bot commands, and a 24/7 Mobile PWA.</strong></p>
 
   <p>
-    <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.68.3"><img src="https://img.shields.io/github/v/release/Sushmoy-Nandi/QuotaPulse?style=flat-square&color=e07a5f" alt="Latest release" /></a>
+    <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.69.0"><img src="https://img.shields.io/github/v/release/Sushmoy-Nandi/QuotaPulse?style=flat-square&color=e07a5f" alt="Latest release" /></a>
     <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Sushmoy-Nandi/QuotaPulse/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
     <a href="https://github.com/Sushmoy-Nandi/QuotaPulse/releases"><img src="https://img.shields.io/github/downloads/Sushmoy-Nandi/QuotaPulse/total?style=flat-square&color=15803d" alt="Downloads" /></a>
     <img src="https://img.shields.io/badge/Windows-10%2B-1d6fa5?style=flat-square" alt="Windows 10+" />
@@ -28,7 +28,7 @@
 
   <p>
     <a href="https://sushmoy-nandi.github.io/QuotaPulse/presentation.html">
-      <img src="docs/assets/presentation-deck.gif" alt="QuotaPulse v0.68.3 12-slide presentation preview" width="880" />
+      <img src="docs/assets/presentation-deck.gif" alt="QuotaPulse v0.69.0 12-slide presentation preview" width="880" />
     </a>
     <br />
     <sub><strong>Live 12-slide product walkthrough</strong> &mdash; click the preview to open the <a href="https://sushmoy-nandi.github.io/QuotaPulse/presentation.html">interactive presentation</a> (Shift Map, 24h Clock Optimizer, Speaker Notes &amp; PDF export) or <a href="https://sushmoy-nandi.github.io/QuotaPulse/presentation.html?autoplay=1">start in Auto-Play mode</a>.</sub>
@@ -75,15 +75,15 @@ Then execute my chosen mode step by step:
 
 ## Download & Install
 
-Pre-built installers for **Windows**, **macOS**, and **Linux** are available on **[QuotaPulse v0.68.3](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.68.3)** (see all builds on the [Releases page](https://github.com/Sushmoy-Nandi/QuotaPulse/releases)):
+Pre-built installers for **Windows**, **macOS**, and **Linux** are available on **[QuotaPulse v0.69.0](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/tag/v0.69.0)** (see all builds on the [Releases page](https://github.com/Sushmoy-Nandi/QuotaPulse/releases)):
 
-| Platform | Direct Download (`v0.68.3`) | Notes |
+| Platform | Direct Download (`v0.69.0`) | Notes |
 |---|---|---|
-| **Windows Installer (x64)** | [QuotaPulse-Setup-0.68.3.exe](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.68.3/QuotaPulse-Setup-0.68.3.exe) | NSIS Installer (supports **Start at login** & **in-app auto-updates**) |
-| **Windows Portable (x64)** | [QuotaPulse-0.68.3.exe](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.68.3/QuotaPulse-0.68.3.exe) | Zero-install single executable |
-| **macOS Apple Silicon (`arm64`)** | [QuotaPulse-0.68.3-arm64.dmg](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.68.3/QuotaPulse-0.68.3-arm64.dmg) &middot; [ZIP](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.68.3/QuotaPulse-0.68.3-arm64.zip) | macOS 12+ (`arm64`) with in-app updates |
-| **macOS Intel (`x64`)** | [QuotaPulse-0.68.3-x64.dmg](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.68.3/QuotaPulse-0.68.3-x64.dmg) &middot; [ZIP](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.68.3/QuotaPulse-0.68.3-x64.zip) | macOS 12+ (`x64`) with in-app updates |
-| **Linux (`x64`)** | [QuotaPulse-0.68.3.AppImage](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.68.3/QuotaPulse-0.68.3.AppImage) | `chmod +x QuotaPulse-0.68.3.AppImage` to run |
+| **Windows Installer (x64)** | [QuotaPulse-Setup-0.69.0.exe](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.69.0/QuotaPulse-Setup-0.69.0.exe) | NSIS Installer (supports **Start at login** & **in-app auto-updates**) |
+| **Windows Portable (x64)** | [QuotaPulse-0.69.0.exe](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.69.0/QuotaPulse-0.69.0.exe) | Zero-install single executable |
+| **macOS Apple Silicon (`arm64`)** | [QuotaPulse-0.69.0-arm64.dmg](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.69.0/QuotaPulse-0.69.0-arm64.dmg) &middot; [ZIP](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.69.0/QuotaPulse-0.69.0-arm64.zip) | macOS 12+ (`arm64`) with in-app updates |
+| **macOS Intel (`x64`)** | [QuotaPulse-0.69.0-x64.dmg](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.69.0/QuotaPulse-0.69.0-x64.dmg) &middot; [ZIP](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.69.0/QuotaPulse-0.69.0-x64.zip) | macOS 12+ (`x64`) with in-app updates |
+| **Linux (`x64`)** | [QuotaPulse-0.69.0.AppImage](https://github.com/Sushmoy-Nandi/QuotaPulse/releases/download/v0.69.0/QuotaPulse-0.69.0.AppImage) | `chmod +x QuotaPulse-0.69.0.AppImage` to run |
 
 - **Direct In-App Updates:** Once installed (Windows Setup, macOS, or Linux AppImage), future releases can be checked, downloaded, and installed directly from **Settings → General → App Updates** or the footer update pill.
 - **Unsigned community builds:**
@@ -309,8 +309,8 @@ npm run verify      # Run lint + tests
 Pushing a version tag automatically builds **Windows (`.exe` Setup & Portable)**, **macOS (`arm64` & `x64` `.dmg`/`.zip`)**, and **Linux (`.AppImage`)** along with `latest.yml`, `latest-mac.yml`, and `latest-linux.yml` auto-update metadata via GitHub Actions (`.github/workflows/release.yml`):
 
 ```bash
-git tag v0.68.3
-git push origin v0.68.3
+git tag v0.69.0
+git push origin v0.69.0
 ```
 
 You can also trigger a release anytime from **Actions → Release → Run workflow**.
