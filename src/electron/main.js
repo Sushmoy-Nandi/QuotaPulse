@@ -454,8 +454,8 @@ function appWindowIcon() {
   return app.isPackaged ? {} : { icon: WINDOWS_APP_ICON_PATH };
 }
 
-const DEFAULT_WINDOW = { width: 340, height: 650 };
-const WINDOW_LIMITS = { minWidth: 240, minHeight: 140, maxWidth: 1200, maxHeight: 1400 };
+const DEFAULT_WINDOW = { width: 380, height: 650 };
+const WINDOW_LIMITS = { minWidth: 320, minHeight: 140, maxWidth: 1200, maxHeight: 1400 };
 const ZOOM_LIMITS = { min: 0.7, max: 1.6, step: 0.1 };
 const CSP_HEADER = [
   "default-src 'self'",
@@ -3100,7 +3100,7 @@ function nativeMaterialOptions(source = settings, dashboard = false) {
     reducedTransparency: nativeTheme.prefersReducedTransparency === true,
     highContrast: nativeTheme.shouldUseHighContrastColors === true,
     dark: !isLightHex(source.themeColors?.bg),
-    radius: !dashboard && floatingBubbleState.collapsed ? 17 : 14
+    radius: !dashboard && floatingBubbleState.collapsed ? 17 : 8
   };
 }
 

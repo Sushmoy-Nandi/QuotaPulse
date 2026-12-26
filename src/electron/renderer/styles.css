@@ -57,7 +57,7 @@ html, body {
   margin: 0;
   overflow: hidden;
   background: transparent;
-  border-radius: 16px;
+  border-radius: 8px;
   color: var(--text);
   font-family: var(--ui-font, "Instrument Sans", "Segoe UI Variable Text", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "PingFang SC", "Noto Sans TC", "Noto Sans SC", "Noto Sans KR", "Noto Sans JP", "Microsoft JhengHei UI", "Malgun Gothic", "Yu Gothic UI", sans-serif);
   user-select: none;
@@ -124,8 +124,8 @@ input, textarea, [contenteditable="true"] {
   padding: 16px;
   overflow: hidden;
   isolation: isolate;
-  border-radius: 16px;
-  clip-path: inset(0 round 16px);
+  border-radius: 8px;
+  clip-path: inset(0 round 8px);
   background: var(--glass);
   box-shadow: 0 22px 55px var(--shadow);
   -webkit-backdrop-filter: var(--glass-filter);
@@ -217,11 +217,11 @@ html.is-windows .shell {
 }
 
 html.is-mac-legacy, html.is-mac-legacy body {
-  border-radius: 10px;
+  border-radius: 8px;
 }
 html.is-mac-legacy .shell {
-  border-radius: 10px;
-  clip-path: inset(0 round 10px);
+  border-radius: 8px;
+  clip-path: inset(0 round 8px);
 }
 .floating-bubble-tab {
   -webkit-app-region: no-drag;
