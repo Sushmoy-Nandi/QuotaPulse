@@ -2185,7 +2185,7 @@ function rowTemplate(rowData) {
   // `.row-live` is absolutely positioned over the mark's corner and `.row-context`
   // is the third metrics line; both stay empty and hidden on every row that is
   // not a live session, so the shared template keeps building one shape.
-  row.innerHTML = `<div class="row-head"><div class="row-name"><span class="row-mark"></span><span class="row-live" aria-hidden="true">${rowLiveMarkup}</span><div class="row-label"><span class="row-title"></span><span class="row-subtitle"></span><span class="row-activity"></span><span class="row-detail"></span></div></div><div class="row-metrics"><div class="row-value"></div><div class="row-cost"></div><div class="row-context hidden"><span class="row-context-meter"><span class="row-context-fill"></span></span><span class="row-context-value"></span></div></div></div><div class="row-body"><div class="bar"><div class="bar-fill"></div></div><div class="row-accordion"><div class="row-accordion-inner"></div></div></div>`;
+  row.innerHTML = `<div class="row-head"><div class="row-name"><span class="row-icon-well"><span class="row-mark"></span><span class="row-live" aria-hidden="true">${rowLiveMarkup}</span></span><div class="row-label"><span class="row-title"></span><span class="row-subtitle"></span><span class="row-activity"></span><span class="row-detail"></span></div></div><div class="row-metrics"><div class="row-value"></div><div class="row-cost"></div><div class="row-context hidden"><span class="row-context-meter"><span class="row-context-fill"></span></span><span class="row-context-value"></span></div></div></div><div class="row-body"><div class="bar"><div class="bar-fill"></div></div><div class="row-accordion"><div class="row-accordion-inner"></div></div></div>`;
   row.querySelector('.row-title').textContent = name;
   row.querySelector('.row-subtitle').textContent = subtitle || '';
   row.querySelector('.row-activity').textContent = activity || '';
@@ -4594,7 +4594,7 @@ function renderCompactRotationPlanner() {
   badge.className = `rotation-badge ${plan.zeroDowntime ? 'is-zero' : 'is-gap'}`;
   badge.textContent = plan.zeroDowntime
     ? t('dashboard.rotation.zeroDowntime')
-    : t('dashboard.rotation.coverage').replace('{pct}', String(Math.round(plan.coveragePercent)));
+    : t('dashboard.rotation.coverage', { pct: Math.round(plan.coveragePercent) });
   head.append(title, badge);
 
   const bar = document.createElement('div');
@@ -4618,24 +4618,23 @@ function renderCompactRotationPlanner() {
   const flow = document.createElement('div');
   flow.className = 'rotation-flow';
   const shown = plan.segments.slice(0, 4);
-  for (let i = 0; i < shown.length; i += 1) {
-    const seg = shown[i];
-    if (i > 0) {
-      const arrow = document.createElement('span');
-      arrow.textContent = '→';
-      flow.append(arrow);
-    }
-    const step = document.createElement('span');
-    step.className = 'rotation-step';
+  for (const seg of shown) {
+    const isGap = seg.kind === 'gap';
+    const step = document.createElement('div');
+    step.className = isGap ? 'rotation-step is-gap' : 'rotation-step';
+    const stepHead = document.createElement('div');
+    stepHead.className = 'rotation-step-head';
     const dot = document.createElement('span');
     dot.className = 'rotation-step-dot';
-    dot.style.background = seg.kind === 'gap' ? 'var(--muted)' : seg.color;
-    const range = document.createElement('span');
-    range.textContent = seg.timeRange;
+    dot.style.background = isGap ? 'var(--muted)' : seg.color;
     const name = document.createElement('span');
     name.className = 'rotation-step-name';
-    name.textContent = seg.kind === 'gap' ? t('dashboard.rotation.gap') : seg.shortLabel;
-    step.append(dot, range, name);
+    name.textContent = isGap ? t('dashboard.rotation.gap') : seg.shortLabel;
+    stepHead.append(dot, name);
+    const range = document.createElement('span');
+    range.className = 'rotation-step-time';
+    range.textContent = seg.timeRange;
+    step.append(stepHead, range);
     flow.append(step);
   }
 
@@ -5163,9 +5162,9 @@ function renderTrends() {
     return;
   }
 
-  const model = charts.sparklinePreview(finalPoints, { width: 300, height: 120, gap: 0.3, metric });
+  const model = charts.sparklinePreview(finalPoints, { width: 300, height: 120, gap: 0.28, metric });
   const titles = finalPoints.map((p) => `${trendShortLabel(p[labelKey], labelKey)} · ${formatCompact(p[metric])}`);
-  const svg = charts.sparklineSvg(model, { titles, showZeroMarkers: state.period === 'today' });
+  const svg = charts.sparklineSvg(model, { titles, showZeroMarkers: true });
 
   const summary = homeOverviewApi.activityStatsForPeriod({
     period: state.period,
@@ -5179,6 +5178,25 @@ function renderTrends() {
     : state.period === 'month' ? t('trends.range.month') : t('trends.range.week');
   const first = trendShortLabel(finalPoints[0][labelKey], labelKey);
   const last = trendShortLabel(finalPoints[finalPoints.length - 1][labelKey], labelKey);
+  const midPoint = finalPoints.length >= 3
+    ? trendShortLabel(finalPoints[Math.floor((finalPoints.length - 1) / 2)][labelKey], labelKey)
+    : '';
+  let peakIndex = 0;
+  let peakValue = -1;
+  finalPoints.forEach((p, idx) => {
+    const val = Number(p?.[metric] || 0);
+    if (val > peakValue) {
+      peakValue = val;
+      peakIndex = idx;
+    }
+  });
+  const defaultReadout = peakValue > 0 ? titles[peakIndex] : '';
+  const maxTick = formatCompact(model.maxVal);
+  const midTick = formatCompact(model.maxVal / 2);
+  const spanLabel = first === last ? first : `${first} – ${last}`;
+  const axisHtml = midPoint && midPoint !== first && midPoint !== last
+    ? `<span>${first}</span><span>${midPoint}</span><span>${last}</span>`
+    : `<span>${first}</span><span>${last}</span>`;
   const stats = [
     [t('trends.activeDays'), formatNumber(summary.activeDays)],
     [t('trends.currentStreak'), formatNumber(summary.currentStreak)],
@@ -5186,18 +5204,49 @@ function renderTrends() {
     [t('trends.peakDay'), formatCompact(summary.peakDayTokens)]
   ];
   const statsHtml = stats
-    .map(([k, v]) => `<div class="trends-stat"><span class="trends-stat-v">${v}</span><span class="trends-stat-k">${k}</span></div>`)
+    .map(([k, v]) => `<div class="trends-stat"><span class="trends-stat-k">${k}</span><span class="trends-stat-v">${v}</span></div>`)
     .join('');
 
   els.trendsPanel.innerHTML =
-    `<div class="trends-cap"><span>${rangeLabel}</span><span class="trends-open-hint" title="${t('trends.open')}">↗</span></div>`
-    + `<div class="trends-spark" role="button" tabindex="0" title="${t('trends.open')}">${svg}</div>`
-    + `<div class="trends-axis"><span>${first}</span><span>${last}</span></div>`
+    `<div class="trends-card">`
+    + `<div class="trends-cap">`
+    + `<div class="trends-cap-left"><span class="trends-cap-title">${rangeLabel}</span><span class="trends-cap-span">${spanLabel}</span></div>`
+    + `<div class="trends-cap-right">`
+    + (defaultReadout ? `<span class="trends-readout" data-default-readout="${defaultReadout.replace(/"/g, '&quot;')}">${defaultReadout}</span>` : '')
+    + `<button type="button" class="trends-open-hint" title="${t('trends.open')}" aria-label="${t('trends.open')}"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11L11 5M6 5h5v5"/></svg></button>`
+    + `</div></div>`
+    + `<div class="trends-spark" role="button" tabindex="0" title="${t('trends.open')}">`
+    + `<div class="trends-plot">`
+    + `<div class="trends-y-axis" aria-hidden="true"><span>${maxTick}</span><span>${midTick}</span><span>0</span></div>`
+    + `<div class="trends-plot-main">`
+    + `<div class="trends-gridlines" aria-hidden="true"><span></span><span></span><span></span></div>`
+    + svg
+    + `</div>`
+    + `<span aria-hidden="true"></span>`
+    + `<div class="trends-axis">${axisHtml}</div>`
+    + `</div></div></div>`
     + `<div class="trends-stats">${statsHtml}</div>`;
   const bars = Array.from(els.trendsPanel.querySelectorAll('.spark-bar'));
+  const readoutEl = els.trendsPanel.querySelector('.trends-readout');
+  const sparkEl = els.trendsPanel.querySelector('.trends-spark');
   bars.forEach((bar, index) => {
     bar.dataset.motionKey = String(finalPoints[index]?.[labelKey] || index);
+    bar.dataset.readout = titles[index] || '';
+    if (peakValue > 0 && index === peakIndex) bar.classList.add('is-peak');
   });
+  if (sparkEl && readoutEl) {
+    sparkEl.addEventListener('pointerover', (event) => {
+      const hovered = event.target?.closest?.('.spark-bar');
+      if (hovered?.dataset?.readout) {
+        readoutEl.textContent = hovered.dataset.readout;
+        readoutEl.classList.add('is-hover');
+      }
+    });
+    sparkEl.addEventListener('pointerleave', () => {
+      readoutEl.textContent = readoutEl.dataset.defaultReadout || '';
+      readoutEl.classList.remove('is-hover');
+    });
+  }
   const fromZero = state.animateChartsOnRender;
   animateTrendBarsFrom(previousBars, { fromZero });
   if (fromZero) state.animateChartsOnRender = false;
@@ -6712,53 +6761,80 @@ function renderDashboardViewDom() {
     if (text !== undefined && text !== null) node.textContent = String(text);
     return node;
   };
+  const makeIcon = (paths, size = 14) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', 'ui-icon');
+    svg.style.width = `${size}px`;
+    svg.style.height = `${size}px`;
+    svg.style.flex = 'none';
+    for (const d of paths) {
+      const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      p.setAttribute('d', d);
+      svg.append(p);
+    }
+    return svg;
+  };
+  const makeActionBtn = (label, paths, title, onClick, className = 'w-dash-btn') => {
+    const btn = makeEl('button', className);
+    btn.type = 'button';
+    if (title) btn.title = title;
+    btn.append(makeIcon(paths, className.includes('is-compact') ? 12 : 13), makeEl('span', '', label));
+    btn.addEventListener('click', onClick);
+    return btn;
+  };
 
   // Card 1: Copilot Power Tools actions
   const actionsCard = makeEl('section', 'w-dash-card');
   const actionsHead = makeEl('div', 'w-dash-head');
   actionsHead.append(
     makeEl('span', 'w-dash-title', 'Copilot Power Tools'),
-    makeEl('span', 'w-dash-meta', 'Ctrl+Shift+H')
+    makeEl('kbd', 'w-dash-kbd', 'Ctrl+Shift+H')
   );
   actionsCard.append(actionsHead);
 
   const btnRow = makeEl('div', 'w-dash-actions');
-  const handoffBtn = makeEl('button', 'w-dash-btn', 'Handoff');
-  handoffBtn.type = 'button';
-  handoffBtn.title = 'Copy Handoff Capsule (Ctrl+Shift+H)';
-  handoffBtn.addEventListener('click', async () => {
-    if (!window.tokenMonitor?.tools?.copyHandoffCapsule) return;
-    const res = await window.tokenMonitor.tools.copyHandoffCapsule({ copy: true });
-    state.dashboardStatusError = !res?.ok;
-    state.dashboardStatusText = res?.ok
-      ? `Copied Handoff Capsule for ${res.workspace} (${res.changedFileCount} files)`
-      : 'Could not build Handoff Capsule';
-    renderDashboardViewDom();
-  });
-
-  const mcpBtn = makeEl('button', 'w-dash-btn', 'MCP JSON');
-  mcpBtn.type = 'button';
-  mcpBtn.title = 'Copy MCP Server Config';
-  mcpBtn.addEventListener('click', async () => {
-    if (!window.tokenMonitor?.tools?.getMcpConfig) return;
-    const res = await window.tokenMonitor.tools.getMcpConfig({ copy: true });
-    state.dashboardStatusError = !res?.ok;
-    state.dashboardStatusText = res?.ok ? 'Copied MCP config for Cursor / Claude / Antigravity' : 'Could not copy MCP config';
-    renderDashboardViewDom();
-  });
-
-  const wrappedBtn = makeEl('button', 'w-dash-btn', 'Wrapped SVG');
-  wrappedBtn.type = 'button';
-  wrappedBtn.title = 'Save Monthly AI Wrapped SVG';
-  wrappedBtn.addEventListener('click', async () => {
-    if (!window.tokenMonitor?.tools?.generateWrappedSvg) return;
-    const theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
-    const res = await window.tokenMonitor.tools.generateWrappedSvg({ theme, save: true });
-    if (res?.canceled) return;
-    state.dashboardStatusError = !res?.ok;
-    state.dashboardStatusText = res?.ok ? 'Saved Monthly Wrapped SVG' : 'Could not save Wrapped SVG';
-    renderDashboardViewDom();
-  });
+  const handoffBtn = makeActionBtn(
+    'Handoff',
+    ['M5 3.5h6A1.5 1.5 0 0 1 12.5 5v7.5A1.5 1.5 0 0 1 11 14H5a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 5 3.5Z', 'M6 2h4v2.5H6z', 'M6 8h4M6 10.5h2.5'],
+    'Copy Handoff Capsule (Ctrl+Shift+H)',
+    async () => {
+      if (!window.tokenMonitor?.tools?.copyHandoffCapsule) return;
+      const res = await window.tokenMonitor.tools.copyHandoffCapsule({ copy: true });
+      state.dashboardStatusError = !res?.ok;
+      state.dashboardStatusText = res?.ok
+        ? `Copied Handoff Capsule for ${res.workspace} (${res.changedFileCount} files)`
+        : 'Could not build Handoff Capsule';
+      renderDashboardViewDom();
+    }
+  );
+  const mcpBtn = makeActionBtn(
+    'MCP JSON',
+    ['M5.5 4 2.5 8l3 4', 'M10.5 4l3 4-3 4', 'M9 3 7 13'],
+    'Copy MCP Server Config',
+    async () => {
+      if (!window.tokenMonitor?.tools?.getMcpConfig) return;
+      const res = await window.tokenMonitor.tools.getMcpConfig({ copy: true });
+      state.dashboardStatusError = !res?.ok;
+      state.dashboardStatusText = res?.ok ? 'Copied MCP config for Cursor / Claude / Antigravity' : 'Could not copy MCP config';
+      renderDashboardViewDom();
+    }
+  );
+  const wrappedBtn = makeActionBtn(
+    'Wrapped SVG',
+    ['M8 2.5v7.5', 'M5.2 7.2 8 10l2.8-2.8', 'M3 11.5v1a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-1'],
+    'Save Monthly AI Wrapped SVG',
+    async () => {
+      if (!window.tokenMonitor?.tools?.generateWrappedSvg) return;
+      const theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+      const res = await window.tokenMonitor.tools.generateWrappedSvg({ theme, save: true });
+      if (res?.canceled) return;
+      state.dashboardStatusError = !res?.ok;
+      state.dashboardStatusText = res?.ok ? 'Saved Monthly Wrapped SVG' : 'Could not save Wrapped SVG';
+      renderDashboardViewDom();
+    }
+  );
 
   btnRow.append(handoffBtn, mcpBtn, wrappedBtn);
   actionsCard.append(btnRow);
@@ -6789,7 +6865,7 @@ function renderDashboardViewDom() {
       state.dashboardClockStart = v;
       void refreshDashboardClock();
     }),
-    makeEl('span', 'w-dash-meta', '–'),
+    makeEl('span', 'w-dash-sep', '–'),
     buildSelect([[20, '8 PM'], [22, '10 PM'], [24, '12 AM'], [2, '2 AM']], state.dashboardClockEnd, (v) => {
       state.dashboardClockEnd = v;
       void refreshDashboardClock();
@@ -6800,24 +6876,30 @@ function renderDashboardViewDom() {
 
   const strat = state.dashboardClockData;
   if (strat && Array.isArray(strat.schedule) && strat.schedule.length > 0) {
-    const gain = makeEl('div', 'w-dash-gain');
-    gain.append(
-      makeEl('strong', '', `${strat.capacityMultiplier}× capacity`),
-      document.createTextNode(` · ${strat.optimalTotalCycles} cycles (${strat.extraCyclesUnlocked > 0 ? `+${strat.extraCyclesUnlocked} unlocked` : `every ${strat.resetCadenceHours}h`})`)
+    const summary = makeEl('div', 'w-dash-summary');
+    summary.append(
+      makeEl('span', 'w-dash-pill is-accent', `${strat.capacityMultiplier}× capacity`),
+      makeEl('span', 'w-dash-summary-meta', `${strat.optimalTotalCycles} cycles (${strat.extraCyclesUnlocked > 0 ? `+${strat.extraCyclesUnlocked} unlocked` : `every ${strat.resetCadenceHours}h`})`)
     );
-    clockCard.append(gain);
+    clockCard.append(summary);
     const rows = makeEl('div', 'w-dash-rows');
     for (const r of strat.schedule.slice(0, 4)) {
       const row = makeEl('div', 'w-dash-row');
+      const left = makeEl('div', 'w-dash-row-left');
+      const dot = makeEl('span', 'w-dash-dot');
+      const providerKey = String(r.provider || r.providerId || r.shortLabel || '').trim().toLowerCase();
+      dot.style.background = r.color || (typeof limitProviderColor === 'function' ? limitProviderColor(providerKey) : '') || 'var(--accent)';
+      left.append(dot, makeEl('span', 'w-dash-row-name', r.shortLabel));
+      if (r.accountDisplay) left.append(makeEl('span', 'w-dash-row-sub', r.accountDisplay));
       row.append(
-        makeEl('span', 'w-dash-row-left', r.shortLabel + (r.accountDisplay ? ` · ${r.accountDisplay}` : '')),
-        makeEl('span', 'w-dash-row-right', `${r.primeLabel} → ${r.firstResetLabel}`)
+        left,
+        makeEl('span', 'w-dash-time-pill', `${r.primeLabel} → ${r.firstResetLabel}`)
       );
       rows.append(row);
     }
     clockCard.append(rows);
   } else {
-    clockCard.append(makeEl('div', 'w-dash-meta', 'Loading staggered clock schedule…'));
+    clockCard.append(makeEl('div', 'w-dash-empty', 'Loading staggered clock schedule…'));
   }
   frag.append(clockCard);
 
@@ -6825,41 +6907,64 @@ function renderDashboardViewDom() {
   const gitCard = makeEl('section', 'w-dash-card');
   const gitHead = makeEl('div', 'w-dash-head');
   gitHead.append(makeEl('span', 'w-dash-title', 'Git Commit × Token Profiler'));
-  const pickBtn = makeEl('button', 'w-dash-btn is-compact', 'Select Repo');
-  pickBtn.type = 'button';
-  pickBtn.addEventListener('click', () => { void refreshDashboardGit(true); });
+  const pickBtn = makeActionBtn(
+    'Select Repo',
+    ['M2.5 4.5a1 1 0 0 1 1-1h3l1.2 1.5h4.8a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z'],
+    'Select Git repository',
+    () => { void refreshDashboardGit(true); },
+    'w-dash-btn is-compact'
+  );
   gitHead.append(pickBtn);
   gitCard.append(gitHead);
 
   const rep = state.dashboardGitData;
   if (rep && rep.isGitRepo) {
-    const gain = makeEl('div', 'w-dash-gain');
-    gain.append(
-      makeEl('strong', '', `${rep.workspace}`),
-      document.createTextNode(` (${rep.branch}) · ${rep.summary.commitCount} commits · ${formatCompact(rep.summary.attributedTokens || 0)} tok`)
+    const summary = makeEl('div', 'w-dash-summary');
+    summary.append(
+      makeEl('span', 'w-dash-pill is-accent', rep.workspace),
+      makeEl('span', 'w-dash-branch', rep.branch),
+      makeEl('span', 'w-dash-summary-meta', `${rep.summary.commitCount} commits · ${formatCompact(rep.summary.attributedTokens || 0)} tok`)
     );
-    gitCard.append(gain);
+    gitCard.append(summary);
     const rows = makeEl('div', 'w-dash-rows');
     for (const c of (rep.commits || []).slice(0, 4)) {
-      const row = makeEl('div', 'w-dash-row');
-      row.append(
-        makeEl('span', 'w-dash-row-left', `${c.shortHash} ${c.subject}`),
-        makeEl('span', 'w-dash-row-right', `${c.tokens > 0 ? formatCompact(c.tokens) : '—'} · +${c.insertions}/-${c.deletions}`)
+      const row = makeEl('div', 'w-dash-row is-commit');
+      const left = makeEl('div', 'w-dash-row-left');
+      left.append(
+        makeEl('span', 'w-dash-hash', c.shortHash),
+        makeEl('span', 'w-dash-row-name', c.subject)
       );
+      const right = makeEl('div', 'w-dash-row-right');
+      right.append(
+        makeEl('span', 'w-dash-tok', c.tokens > 0 ? formatCompact(c.tokens) : '—'),
+        makeEl('span', 'w-dash-diff-ins', `+${c.insertions}`),
+        makeEl('span', 'w-dash-diff-del', `−${c.deletions}`)
+      );
+      row.append(left, right);
       rows.append(row);
     }
     gitCard.append(rows);
     if (Array.isArray(rep.hotspots) && rep.hotspots.length > 0) {
-      gitCard.append(makeEl('div', 'w-dash-meta', `Hotspot: ${rep.hotspots[0].path} (${rep.hotspots[0].touches}×)`));
+      const spot = makeEl('div', 'w-dash-hotspot');
+      spot.append(
+        makeEl('span', 'w-dash-hotspot-label', 'Hotspot'),
+        makeEl('span', 'w-dash-hotspot-path', rep.hotspots[0].path),
+        makeEl('span', 'w-dash-hotspot-count', `${rep.hotspots[0].touches}×`)
+      );
+      gitCard.append(spot);
     }
   } else {
-    gitCard.append(makeEl('div', 'w-dash-meta', 'Click Select Repo to profile commit token costs'));
+    gitCard.append(makeEl('div', 'w-dash-empty', 'Click Select Repo to profile commit token costs'));
   }
   frag.append(gitCard);
 
   if (typeof window.tokenMonitor?.openDashboard === 'function') {
-    const fullBtn = makeEl('button', 'w-dash-footer-btn', `${t('trends.open')} ↗`);
+    const fullBtn = makeEl('button', 'w-dash-footer-btn');
     fullBtn.type = 'button';
+    fullBtn.append(
+      makeEl('span', '', t('trends.open')),
+      makeIcon(['M5 11 11 5', 'M6 5h5v5'], 13)
+    );
     fullBtn.addEventListener('click', () => { window.tokenMonitor.openDashboard(); });
     frag.append(fullBtn);
   }
@@ -7249,8 +7354,12 @@ function applyAppearanceSettings(settings) {
   document.documentElement.classList.remove('is-windows-glass'); // cleanup old class
   document.body.classList.remove('is-windows-glass');
   
+  const isMac = !isWindows && (state.appInfo?.platform === 'darwin' || navigator.userAgent.toLowerCase().includes('macintosh'));
   document.documentElement.classList.toggle('is-windows', isWindows);
   document.body.classList.toggle('is-windows', isWindows);
+  
+  document.documentElement.classList.toggle('is-mac', isMac);
+  document.body.classList.toggle('is-mac', isMac);
   
   document.documentElement.classList.toggle('is-mac-legacy', isMacLegacyRadius);
   document.body.classList.toggle('is-mac-legacy', isMacLegacyRadius);

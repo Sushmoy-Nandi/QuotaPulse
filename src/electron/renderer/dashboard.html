@@ -22,16 +22,24 @@
       </nav>
 
       <div class="dash-header-actions">
+        <button id="colorModeToggle" class="icon-button" type="button" title="Switch Light / Dark theme" aria-label="Switch Light / Dark theme">
+          <svg class="ui-icon dash-icon-sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"/></svg>
+          <svg class="ui-icon dash-icon-moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 9.7A5.2 5.2 0 0 1 6.3 3a5.4 5.4 0 1 0 6.7 6.7Z"/></svg>
+        </button>
         <button id="themeToggle" class="icon-button" type="button" title="Toggle surface opacity" aria-label="Toggle surface opacity">
           <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none"/></svg>
         </button>
         <button id="refreshBtn" class="icon-button" type="button" title="Refresh" aria-label="Refresh">
           <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.3-3.4"/><path d="M13 2.8v2.7h-2.7"/></svg>
         </button>
-        <button id="minBtn" class="icon-button" type="button" title="Minimize" aria-label="Minimize">
+        <button id="minBtn" class="icon-button dash-win-control" type="button" title="Minimize" aria-label="Minimize">
           <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9"/></svg>
         </button>
-        <button id="closeBtn" class="icon-button" type="button" title="Close" aria-label="Close">
+        <button id="maxBtn" class="icon-button dash-win-control" type="button" title="Maximize" aria-label="Maximize">
+          <svg class="ui-icon dash-icon-max" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.2"/></svg>
+          <svg class="ui-icon dash-icon-restore" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="5" width="8" height="8" rx="1"/><path d="M5.5 5V3.5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H11"/></svg>
+        </button>
+        <button id="closeBtn" class="icon-button dash-win-control dash-win-close" type="button" title="Close" aria-label="Close">
           <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
         </button>
       </div>

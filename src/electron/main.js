@@ -546,7 +546,7 @@ function normalizeHomeLimitAccountCount(value) {
 
 function defaultSettings() {
   const envHubUrl = process.env.TOKEN_MONITOR_HUB_URL || '';
-  const windowBehavior = process.env.TOKEN_MONITOR_ALWAYS_ON_TOP === '0' ? 'normal' : 'floating';
+  const windowBehavior = process.env.TOKEN_MONITOR_ALWAYS_ON_TOP === '1' ? 'floating' : 'normal';
   return {
     hubMode: envHubUrl ? 'client' : 'local',
     hubUrl: envHubUrl,
@@ -3076,7 +3076,7 @@ function applyWindowSettings() {
     return;
   }
   const behavior = describeWindowBehavior(settings);
-  mainWindow.setAlwaysOnTop(behavior.alwaysOnTop, floatingAlwaysOnTopLevel());
+  mainWindow.setAlwaysOnTop(behavior.alwaysOnTop, behavior.alwaysOnTop ? floatingAlwaysOnTopLevel() : 'normal');
   if (typeof mainWindow.setMovable === 'function') mainWindow.setMovable(behavior.draggable);
   if (typeof mainWindow.setResizable === 'function') mainWindow.setResizable(behavior.resizable);
   if (typeof mainWindow.setIgnoreMouseEvents === 'function') {
@@ -5827,7 +5827,7 @@ function ensureTray() {
         refreshing: trayRefreshInFlight,
         trayContent: settings?.trayContent || 'tokens',
         trayMode: Boolean(settings?.trayMode),
-        windowBehavior: settings?.windowBehavior || 'floating',
+        windowBehavior: settings?.windowBehavior || 'normal',
         codexAccounts: codex.accounts,
         activeCodexAccountId: codex.activeAccountId,
         codexSwitching: codex.switching,
@@ -6841,7 +6841,9 @@ function createWindow(boundsOverride, options = {}) {
     height: bounds.height,
     ...(typeof bounds.x === 'number' ? { x: bounds.x, y: bounds.y } : {}),
     ...(collapsedFloatingBubble ? collapsedSizeLimits : WINDOW_LIMITS),
-    frame: false,
+    ...(process.platform === 'darwin' && !collapsedFloatingBubble && !settings?.trayMode
+      ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 20 } }
+      : { frame: false }),
     transparent: !(process.platform === 'win32' && glass),
     resizable: !collapsedFloatingBubble,
     show: false,
@@ -7022,7 +7024,9 @@ function createDashboardWindow() {
     height: 620,
     minWidth: 560,
     minHeight: 420,
-    frame: false,
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 20 } }
+      : { frame: false }),
     transparent: !(process.platform === 'win32' && glass),
     show: false,
     backgroundColor: '#00000000',
@@ -7064,6 +7068,15 @@ function createDashboardWindow() {
   win.on('closed', () => {
     dashboardWindow = null;
   });
+  const sendMaximized = () => {
+    if (!win.isDestroyed()) {
+      try { win.webContents.send('dashboard:maximized', win.isMaximized()); } catch (_) {}
+    }
+  };
+  win.on('maximize', sendMaximized);
+  win.on('unmaximize', sendMaximized);
+  win.on('enter-full-screen', sendMaximized);
+  win.on('leave-full-screen', sendMaximized);
   win.loadFile(path.join(__dirname, 'renderer', 'dashboard.html'))
     .catch((error) => discardFailedDashboardWindow(win, `load failed: ${error.message}`));
   return win;
@@ -9780,6 +9793,16 @@ app.whenReady().then(() => {
     win.focus();
   });
   ipcMain.on('dashboard:minimize', (event) => { BrowserWindow.fromWebContents(event.sender)?.minimize(); });
+  ipcMain.handle('dashboard:isMaximized', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    return Boolean(win && !win.isDestroyed() && win.isMaximized());
+  });
+  ipcMain.on('dashboard:toggleMaximize', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed()) return;
+    if (win.isMaximized()) win.unmaximize();
+    else win.maximize();
+  });
   ipcMain.on('dashboard:close', (event) => { BrowserWindow.fromWebContents(event.sender)?.close(); });
   // The window this builds is about to be on screen, so the policy is resolved
   // for a visible window exactly as focusExistingWindow() does. Without it this

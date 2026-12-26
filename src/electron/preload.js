@@ -39,6 +39,13 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
   dashboard: {
     ready: () => ipcRenderer.send('dashboard:ready'),
     minimize: () => ipcRenderer.send('dashboard:minimize'),
+    toggleMaximize: () => ipcRenderer.send('dashboard:toggleMaximize'),
+    isMaximized: () => ipcRenderer.invoke('dashboard:isMaximized'),
+    onMaximizedChange: (callback) => {
+      const listener = (_event, maximized) => { try { callback(Boolean(maximized)); } catch (_) {} };
+      ipcRenderer.on('dashboard:maximized', listener);
+      return () => ipcRenderer.removeListener('dashboard:maximized', listener);
+    },
     close: () => ipcRenderer.send('dashboard:close')
   },
   getHubInfo: () => ipcRenderer.invoke('hub:getInfo'),

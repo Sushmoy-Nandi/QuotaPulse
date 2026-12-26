@@ -106,12 +106,14 @@ html:lang(zh) .dash-brand-name {
   gap: 16px;
   height: 56px;
   padding: 0 24px;
-  background: rgb(var(--sunken-rgb));
-  border-bottom: 1px solid var(--line);
+  background: rgba(var(--sunken-rgb), 0.78);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  border-bottom: 1px solid rgba(var(--line-rgb), 0.085);
   flex: none;
 }
 :root[data-theme="light"] .dash-header {
-  background: rgb(var(--panel-rgb));
+  background: rgba(var(--panel-rgb), 0.88);
 }
 .dash-brand {
   display: inline-flex;
@@ -216,6 +218,35 @@ html:lang(zh) .dash-brand-name {
   outline: 2px solid rgba(var(--accent-rgb), 0.75);
   outline-offset: 2px;
 }
+html.is-mac .dash-header {
+  padding-left: 88px;
+}
+html.is-mac .dash-win-control {
+  display: none;
+}
+#maxBtn .dash-icon-restore {
+  display: none;
+}
+#maxBtn.is-maximized .dash-icon-max {
+  display: none;
+}
+#maxBtn.is-maximized .dash-icon-restore {
+  display: block;
+}
+.dash-header .dash-win-close:hover {
+  background: rgba(var(--red-rgb), 0.16);
+  border-color: rgba(var(--red-rgb), 0.35);
+  color: var(--red);
+}
+#colorModeToggle .dash-icon-moon {
+  display: none;
+}
+:root[data-theme="light"] #colorModeToggle .dash-icon-sun {
+  display: none;
+}
+:root[data-theme="light"] #colorModeToggle .dash-icon-moon {
+  display: block;
+}
 .dash-header .ui-icon {
   width: 16px;
   height: 16px;
@@ -271,25 +302,34 @@ html:lang(zh) .dash-brand-name {
   flex-direction: column-reverse;
   justify-content: space-between;
   gap: 8px;
-  padding: 16px 20px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: rgb(var(--panel-rgb));
-  box-shadow: var(--card-shadow);
+  padding: 18px 20px;
+  overflow: hidden;
+  border: 1px solid rgba(var(--line-rgb), 0.08);
+  border-radius: 14px;
+  background: rgba(var(--panel-rgb), 0.82);
+  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.05);
+  transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out);
 }
-/* Signature QuotaPulse ember pulse rail on the primary KPI card. */
+.dash-card:hover {
+  border-color: rgba(var(--line-rgb), 0.16);
+}
+/* Primary KPI card — top ember shimmer hairline & subtle warm aura. */
 .dash-card:first-child {
-  padding-left: 24px;
+  padding-left: 20px;
+  border-color: rgba(var(--line-rgb), 0.11);
+  background:
+    radial-gradient(ellipse 75% 110% at 95% 0%, rgba(var(--accent-rgb), 0.14), transparent 64%),
+    rgba(var(--panel-rgb), 0.86);
 }
 .dash-card:first-child::before {
   content: "";
   position: absolute;
-  left: 12px;
-  top: 16px;
-  bottom: 16px;
-  width: 2px;
-  border-radius: 2px;
-  background: var(--accent);
+  left: 16px;
+  right: 16px;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.6), rgba(var(--accent-rgb), 0.1) 50%, transparent 82%);
+  pointer-events: none;
 }
 .dash-card:first-child .dash-card-v {
   color: var(--text);
@@ -300,8 +340,8 @@ html:lang(zh) .dash-brand-name {
 .dash-card-v {
   font-family: var(--display-font, inherit);
   font-size: 28px;
-  font-weight: 500;
-  letter-spacing: -0.025em;
+  font-weight: 600;
+  letter-spacing: -0.03em;
   line-height: 1.05;
   color: var(--text);
   font-variant-numeric: tabular-nums;
@@ -336,10 +376,10 @@ html:lang(zh) .dash-brand-name {
   flex-direction: column;
   gap: 16px;
   padding: 20px 24px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: rgb(var(--panel-rgb));
-  box-shadow: var(--card-shadow);
+  border: 1px solid rgba(var(--line-rgb), 0.08);
+  border-radius: 14px;
+  background: rgba(var(--panel-rgb), 0.82);
+  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.05);
 }
 .dash-heatmap-title-row {
   display: flex;
@@ -388,9 +428,9 @@ html:lang(zh) .dash-brand-name {
 .dash-heatmap-wrap {
   flex: none;
   padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: rgb(var(--sunken-rgb));
+  border: 1px solid rgba(var(--line-rgb), 0.075);
+  border-radius: 10px;
+  background: rgba(var(--sunken-rgb), 0.62);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -505,10 +545,10 @@ html:lang(zh) .dash-brand-name {
   min-width: 0;
   min-height: 320px;
   padding: 20px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: rgb(var(--panel-rgb));
-  box-shadow: var(--card-shadow);
+  border: 1px solid rgba(var(--line-rgb), 0.08);
+  border-radius: 14px;
+  background: rgba(var(--panel-rgb), 0.82);
+  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.05);
 }
 .dash-chart { width: 100%; height: 100%; display: block; }
 .axis-base { stroke: var(--chart-axis); stroke-width: 1; }
@@ -544,10 +584,10 @@ html:lang(zh) .dash-brand-name {
   gap: 4px;
   min-height: 0;
   padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: rgb(var(--panel-rgb));
-  box-shadow: var(--card-shadow);
+  border: 1px solid rgba(var(--line-rgb), 0.08);
+  border-radius: 14px;
+  background: rgba(var(--panel-rgb), 0.82);
+  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.05);
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -632,10 +672,10 @@ html:lang(zh) .dash-brand-name {
   flex-direction: column;
   gap: 4px;
   padding: 20px 24px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: rgb(var(--panel-rgb));
-  box-shadow: var(--card-shadow);
+  border: 1px solid rgba(var(--line-rgb), 0.08);
+  border-radius: 14px;
+  background: rgba(var(--panel-rgb), 0.82);
+  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.05);
 }
 .dash-breakdown-title {
   color: var(--text);
@@ -681,14 +721,14 @@ html:lang(zh) .dash-brand-name {
   flex: 1;
   min-width: 32px;
   height: 4px;
-  background: rgb(var(--sunken-rgb));
-  border-radius: 2px;
+  background: rgba(var(--overlay-rgb), 0.075);
+  border-radius: 999px;
   overflow: hidden;
 }
 .dash-bd-bar-fill {
   width: 100%;
   height: 100%;
-  border-radius: 2px;
+  border-radius: 999px;
   transform: scaleX(var(--bar-scale, 0));
   transform-origin: left center;
 }
@@ -737,22 +777,24 @@ html:lang(zh) .dash-brand-name {
   align-items: center;
   gap: 6px;
   font-family: var(--mono-font, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 10.5px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  padding: 2px 8px;
-  border-radius: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
   border: 1px solid var(--line);
-  background: rgb(var(--sunken-rgb));
+  background: rgba(var(--overlay-rgb), 0.045);
   color: var(--muted);
 }
 .dash-rot-badge.is-zero {
-  color: #4cc38a;
-  border-color: rgba(76, 195, 138, 0.28);
+  color: var(--success);
+  border-color: rgba(var(--success-rgb), 0.32);
+  background: rgba(var(--success-rgb), 0.1);
 }
 .dash-rot-badge.is-gap {
-  color: #eab308;
-  border-color: rgba(234, 179, 8, 0.3);
+  color: var(--yellow);
+  border-color: rgba(var(--yellow-rgb), 0.32);
+  background: rgba(var(--yellow-rgb), 0.1);
 }
 .dash-rot-body {
   display: flex;
@@ -790,13 +832,13 @@ html:lang(zh) .dash-brand-name {
 .dash-rot-seg.is-gap {
   background: repeating-linear-gradient(
     -45deg,
-    rgba(255, 255, 255, 0.04),
-    rgba(255, 255, 255, 0.04) 5px,
+    rgba(var(--overlay-rgb), 0.06),
+    rgba(var(--overlay-rgb), 0.06) 5px,
     transparent 5px,
     transparent 10px
   );
   color: var(--muted);
-  border: 1px dashed var(--line);
+  border: 1px dashed rgba(var(--line-rgb), 0.16);
   font-weight: 500;
 }
 .dash-rot-axis {
@@ -879,11 +921,11 @@ html:lang(zh) .dash-brand-name {
   gap: 16px;
 }
 .dash-insight-panel {
-  padding: 16px 20px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: rgb(var(--panel-rgb));
-  box-shadow: var(--card-shadow);
+  padding: 18px 20px;
+  border: 1px solid rgba(var(--line-rgb), 0.08);
+  border-radius: 14px;
+  background: rgba(var(--panel-rgb), 0.82);
+  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.05);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -949,10 +991,10 @@ html:lang(zh) .dash-brand-name {
   width: 14px;
   border-radius: 999px;
   transform: translateX(-50%);
-  background: #22c55e;
+  background: var(--success);
 }
-.dash-tl-marker.warning { background: #eab308; }
-.dash-tl-marker.exhausted { background: #ef4444; }
+.dash-tl-marker.warning { background: var(--yellow); }
+.dash-tl-marker.exhausted { background: var(--red); }
 .dash-tl-sub {
   display: flex;
   justify-content: space-between;
@@ -1088,9 +1130,9 @@ html:lang(zh) .dash-brand-name {
 }
 
 @media (max-width: 520px) {
-  .dash-card { padding: 12px 16px; }
-  .dash-card:first-child { padding-left: 20px; }
-  .dash-card:first-child::before { left: 8px; top: 12px; bottom: 12px; }
+  .dash-card { padding: 14px 16px; }
+  .dash-card:first-child { padding-left: 16px; }
+  .dash-card:first-child::before { left: 14px; right: 14px; top: 0; height: 1px; }
   .dash-card-v { font-size: 24px; }
   .dash-card[data-kind="model"] .dash-card-v,
   .dash-card:nth-child(7) .dash-card-v { font-size: 14px; line-height: 25px; }
@@ -1119,30 +1161,46 @@ html:lang(zh) .dash-brand-name {
 .dash-power-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .dash-power-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .dash-action-btn, .dash-mini-btn {
-  background: rgb(var(--sunken-rgb));
-  border: 1px solid var(--line-strong);
-  color: var(--text);
-  border-radius: 7px;
-  font-size: 12px;
-  font-weight: 500;
-  padding: 5px 10px;
-  cursor: pointer;
-}
-.dash-action-btn:hover, .dash-mini-btn:hover { border-color: var(--accent); color: var(--accent); }
-.dash-mini-btn { font-size: 11px; padding: 3px 8px; }
-.dash-power-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
-@media (max-width: 860px) { .dash-power-grid { grid-template-columns: minmax(0, 1fr); } }
-.dash-sub-card { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: rgb(var(--sunken-rgb)); }
-.dash-sub-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-.dash-sub-title { font-size: 12px; font-weight: 600; color: var(--text); }
-.dash-clock-inputs { display: flex; align-items: center; gap: 4px; }
-.dash-mini-select {
-  background: rgb(var(--panel-rgb));
+  background: rgba(var(--sunken-rgb), 0.62);
   border: 1px solid var(--line);
   color: var(--text);
-  border-radius: 6px;
-  font-size: 11px;
-  padding: 2px 6px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+.dash-action-btn:hover, .dash-mini-btn:hover {
+  border-color: rgba(var(--accent-rgb), 0.4);
+  background: rgba(var(--accent-rgb), 0.1);
+  color: var(--accent);
+}
+.dash-mini-btn { font-size: 11px; padding: 3px 9px; border-radius: 7px; }
+.dash-power-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+@media (max-width: 860px) { .dash-power-grid { grid-template-columns: minmax(0, 1fr); } }
+.dash-sub-card { border: 1px solid rgba(var(--line-rgb), 0.075); border-radius: 10px; padding: 14px; background: rgba(var(--sunken-rgb), 0.55); }
+.dash-sub-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.dash-sub-title { font-size: 12px; font-weight: 600; color: var(--text); }
+.dash-clock-inputs { display: flex; align-items: center; gap: 5px; }
+.dash-mini-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: rgba(var(--panel-rgb), 0.85);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 12 12' fill='none' stroke='%238a8a90' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5l3 3 3-3'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 7px center;
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 7px;
+  font-family: var(--mono-font, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 10.5px;
+  padding: 3px 22px 3px 8px;
+  cursor: pointer;
+}
+html.is-windows .dash-mini-select option {
+  background-color: rgb(var(--panel-rgb));
+  color: var(--text);
 }
 .dash-clock-gain { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
 .dash-power-row {

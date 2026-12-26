@@ -19,9 +19,11 @@ const BRAND_VENDOR_COLORS = { ...charts.clientColors };
 
 const els = {
   body: document.body,
+  colorModeToggle: document.getElementById('colorModeToggle'),
   themeToggle: document.getElementById('themeToggle'),
   refreshBtn: document.getElementById('refreshBtn'),
   minBtn: document.getElementById('minBtn'),
+  maxBtn: document.getElementById('maxBtn'),
   closeBtn: document.getElementById('closeBtn'),
   tabs: Array.from(document.querySelectorAll('.dash-tab')),
   trendsPane: document.getElementById('trendsPane'),
@@ -227,12 +229,15 @@ function applyAppearance(settings) {
     : Math.min(100, Math.max(0, settings?.glassOpacity ?? 68)) / 100;
   const depth = (glassRenderingApi?.usesNativeMaterial?.(nativeMaterialState) ? 32 : Math.min(100, Math.max(0, settings?.glassBlur ?? 32))) / 100;
   const isWindows = navigator.userAgent.toLowerCase().includes('windows');
+  const isMac = navigator.userAgent.toLowerCase().includes('macintosh');
   const root = document.documentElement.style;
   root.setProperty('--glass-alpha', opacity.toFixed(2));
   root.setProperty('--line-alpha', (0.065 + depth * 0.0625).toFixed(3));
   root.setProperty('--line-strong-alpha', (0.128 + depth * 0.1).toFixed(3));
   document.documentElement.classList.toggle('is-windows', isWindows);
   document.body.classList.toggle('is-windows', isWindows);
+  document.documentElement.classList.toggle('is-mac', isMac);
+  document.body.classList.toggle('is-mac', isMac);
   applyReduceMotionPreference(settings?.reduceMotion);
   applyFontSettings(settings);
   applyThemeColors(settings?.themeColors);
@@ -577,7 +582,7 @@ function renderRotationPlanner() {
       statusEl.textContent = `${t('dashboard.rotation.zeroDowntime')} · 100%`;
     } else {
       statusEl.classList.add('is-gap');
-      statusEl.textContent = t('dashboard.rotation.coverage').replace('{pct}', String(Math.round(plan.coveragePercent)));
+      statusEl.textContent = t('dashboard.rotation.coverage', { pct: Math.round(plan.coveragePercent) });
     }
   }
 
@@ -1105,9 +1110,29 @@ els.heatmapMetricBtns.forEach((b) => b.addEventListener('click', () => {
   render();
   window.tokenMonitor.updateSettings({ heatmapMetric: state.heatmapMetric });
 }));
+els.colorModeToggle?.addEventListener('click', () => {
+  const presets = themePresetsApi?.THEME_PRESETS || [];
+  const nextId = state.isLight ? 'default' : 'porcelain';
+  const preset = presets.find((entry) => entry.id === nextId);
+  if (!preset) return;
+  const themeColors = { ...preset.colors };
+  applyThemeColors(themeColors);
+  window.tokenMonitor.updateSettings({ themeColors });
+});
 els.themeToggle.addEventListener('click', () => { state.flat = !state.flat; els.body.classList.toggle('flat', state.flat); window.tokenMonitor.updateSettings({ dashboardFlat: state.flat }); });
 els.refreshBtn.addEventListener('click', refresh);
+function syncMaximizeButton(maximized) {
+  if (!els.maxBtn) return;
+  const active = Boolean(maximized);
+  els.maxBtn.classList.toggle('is-maximized', active);
+  const label = active ? 'Restore' : 'Maximize';
+  els.maxBtn.title = label;
+  els.maxBtn.setAttribute('aria-label', label);
+}
 els.minBtn.addEventListener('click', () => window.tokenMonitor.dashboard.minimize());
+els.maxBtn?.addEventListener('click', () => window.tokenMonitor.dashboard.toggleMaximize?.());
+window.tokenMonitor.dashboard.isMaximized?.().then(syncMaximizeButton).catch(() => {});
+window.tokenMonitor.dashboard.onMaximizedChange?.(syncMaximizeButton);
 els.closeBtn.addEventListener('click', () => window.tokenMonitor.dashboard.close());
 
 els.chart.addEventListener('mousemove', (ev) => {

@@ -1795,6 +1795,7 @@
     if (options.accountRow) classes.push('limit-account-row');
     if (provider.stale) classes.push('stale');
     row.className = classes.join(' ');
+    if (provider?.status) row.dataset.limitStatus = String(provider.status);
     row.dataset.limitMotionKey = motion.providerKey(provider);
     row.append(
       renderLimitProviderHead(id, label, provider, color, options),
