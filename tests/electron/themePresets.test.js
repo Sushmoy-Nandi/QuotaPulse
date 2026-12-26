@@ -134,7 +134,9 @@ test('themeCssVarEntries flips the overlay/border system for light backgrounds',
     '--text-secondary', '--success', '--success-rgb',
     '--blue', '--blue-rgb', '--orange', '--orange-rgb',
     '--yellow', '--yellow-rgb', '--red', '--red-rgb',
-    '--purple', '--purple-rgb', 'color-scheme'
+    '--purple', '--purple-rgb',
+    '--elev-card', '--elev-card-hover', '--elev-well', '--elev-button', '--elev-bar', '--surface-sheen',
+    'color-scheme'
   ]) {
     assert.equal(dark[name], null, `${name} should be cleared on a dark bg`);
   }
@@ -161,6 +163,8 @@ test('themeCssVarEntries flips the overlay/border system for light backgrounds',
   assert.equal(light['--red-rgb'], '220, 38, 38');
   assert.equal(light['--purple'], '#6d48b8');
   assert.equal(light['--purple-rgb'], '109, 72, 184');
+  assert.match(light['--elev-card'], /15, 23, 42/);
+  assert.match(light['--surface-sheen'], /255, 255, 255/);
   assert.equal(light['color-scheme'], 'light');
 
   // No bg override resolves to the dark default, so no flip.

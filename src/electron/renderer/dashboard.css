@@ -24,9 +24,12 @@
   --sunken-muted: var(--muted);
   --accent: #e07a5f;
   --accent-rgb: 224, 122, 95;
-  --card-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.04);
-  --control-active-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.08);
-  --tooltip-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -1px 0 rgba(0, 0, 0, 0.24), 0 10px 24px -12px rgba(0, 0, 0, 0.58), 0 3px 8px -2px rgba(0, 0, 0, 0.3);
+  --card-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.24), 0 16px 32px -12px rgba(0, 0, 0, 0.66), 0 5px 12px -2px rgba(0, 0, 0, 0.36);
+  --well-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.32), inset 0 0 0 1px rgba(var(--line-rgb), 0.06), 0 1px 0 rgba(255, 255, 255, 0.04);
+  --surface-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, transparent 45%, rgba(0, 0, 0, 0.09) 100%);
+  --control-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 3px 10px -2px rgba(0, 0, 0, 0.42);
+  --tooltip-shadow: 0 12px 28px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
   --chart-grid: rgba(var(--line-rgb), 0.075);
   --chart-axis: rgba(var(--line-rgb), 0.16);
   --chart-hover: rgba(var(--overlay-rgb), 0.05);
@@ -36,9 +39,12 @@
 :root[data-theme="light"] {
   --sunken-muted: #5c5c62;
   --line-strong: rgba(var(--line-rgb), 0.18);
-  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-  --control-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-  --tooltip-shadow: 0 8px 24px rgba(0, 0, 0, 0.09), 0 1px 3px rgba(0, 0, 0, 0.05);
+  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 10px 24px -14px rgba(15, 23, 42, 0.2), 0 2px 6px rgba(15, 23, 42, 0.07);
+  --card-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 16px 32px -14px rgba(15, 23, 42, 0.25), 0 5px 12px rgba(15, 23, 42, 0.09);
+  --well-shadow: inset 0 2px 5px rgba(15, 23, 42, 0.08), inset 0 0 0 1px rgba(15, 23, 42, 0.05);
+  --surface-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, transparent 45%, rgba(15, 23, 42, 0.025) 100%);
+  --control-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 3px 8px rgba(15, 23, 42, 0.12);
+  --tooltip-shadow: 0 10px 28px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
   --chart-grid: rgba(var(--line-rgb), 0.085);
   --chart-axis: rgba(var(--line-rgb), 0.2);
   --chart-hover: rgba(var(--overlay-rgb), 0.06);
@@ -154,9 +160,10 @@ html:lang(zh) .dash-brand-name {
   align-items: center;
   gap: 4px;
   padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: rgb(var(--glass-rgb));
+  border: 1px solid rgba(var(--line-rgb), 0.11);
+  border-radius: 12px;
+  background: rgba(var(--sunken-rgb), 0.72);
+  box-shadow: var(--well-shadow);
 }
 :root[data-theme="light"] .dash-tabs {
   background: rgb(var(--sunken-rgb));
@@ -170,7 +177,7 @@ html:lang(zh) .dash-brand-name {
   font-weight: 500;
   height: 28px;
   padding: 0 16px;
-  border-radius: 6px;
+  border-radius: 9px;
   transition: color 140ms var(--ease-out), background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), transform 120ms var(--ease-out);
 }
 .dash-tab:hover { color: var(--text); }
@@ -180,9 +187,9 @@ html:lang(zh) .dash-brand-name {
   outline-offset: 2px;
 }
 .dash-tab.active {
-  color: var(--text);
-  background: rgb(var(--panel-rgb));
-  border-color: var(--line-strong);
+  color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.12);
+  border-color: rgba(var(--accent-rgb), 0.34);
   box-shadow: var(--control-active-shadow);
 }
 
@@ -296,6 +303,7 @@ html.is-mac .dash-win-control {
   background: transparent;
 }
 .dash-card {
+  --card-tint-rgb: var(--blue-rgb);
   position: relative;
   min-width: 0;
   display: flex;
@@ -304,38 +312,53 @@ html.is-mac .dash-win-control {
   gap: 8px;
   padding: 18px 20px;
   overflow: hidden;
-  border: 1px solid rgba(var(--line-rgb), 0.08);
-  border-radius: 14px;
-  background: rgba(var(--panel-rgb), 0.82);
-  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.05);
-  transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out);
+  border: 1px solid rgba(var(--line-rgb), 0.11);
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse 80% 70% at 92% 0%, rgba(var(--card-tint-rgb), 0.12), transparent 68%),
+    var(--surface-sheen),
+    rgba(var(--panel-rgb), 0.9);
+  box-shadow: inset 0 1px 0 rgba(var(--card-tint-rgb), 0.28), var(--card-shadow);
+  transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out), transform 160ms var(--ease-out);
 }
 .dash-card:hover {
-  border-color: rgba(var(--line-rgb), 0.16);
+  border-color: rgba(var(--line-rgb), 0.22);
+  box-shadow: inset 0 1px 0 rgba(var(--card-tint-rgb), 0.36), var(--card-shadow-hover);
+  transform: translateY(-2px);
 }
-/* Primary KPI card — top ember shimmer hairline & subtle warm aura. */
-.dash-card:first-child {
+.dash-card:nth-child(1) {
+  --card-tint-rgb: var(--accent-rgb);
   padding-left: 20px;
-  border-color: rgba(var(--line-rgb), 0.11);
   background:
-    radial-gradient(ellipse 75% 110% at 95% 0%, rgba(var(--accent-rgb), 0.14), transparent 64%),
-    rgba(var(--panel-rgb), 0.86);
+    radial-gradient(ellipse 75% 110% at 95% 0%, rgba(var(--accent-rgb), 0.18), transparent 64%),
+    var(--surface-sheen),
+    rgba(var(--panel-rgb), 0.92);
 }
+.dash-card:nth-child(2) { --card-tint-rgb: var(--orange-rgb); }
+.dash-card:nth-child(3) { --card-tint-rgb: var(--blue-rgb); }
+.dash-card:nth-child(4) { --card-tint-rgb: var(--purple-rgb); }
+.dash-card:nth-child(5) { --card-tint-rgb: var(--success-rgb); }
+.dash-card:nth-child(6) { --card-tint-rgb: var(--blue-rgb); }
+.dash-card:nth-child(7) { --card-tint-rgb: var(--purple-rgb); }
+.dash-card:nth-child(8) { --card-tint-rgb: var(--orange-rgb); }
 .dash-card:first-child::before {
   content: "";
   position: absolute;
-  left: 16px;
-  right: 16px;
+  left: 20px;
+  right: 20px;
   top: 0;
   height: 1px;
-  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.6), rgba(var(--accent-rgb), 0.1) 50%, transparent 82%);
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.65), rgba(var(--accent-rgb), 0.12) 52%, transparent 84%);
   pointer-events: none;
 }
-.dash-card:first-child .dash-card-v {
-  color: var(--text);
-}
 .dash-card:nth-child(2) .dash-card-v {
-  color: var(--accent);
+  color: var(--orange);
+}
+.dash-card:nth-child(4) .dash-card-v {
+  color: var(--purple);
+}
+.dash-card:nth-child(5) .dash-card-v {
+  color: var(--success);
 }
 .dash-card-v {
   font-family: var(--display-font, inherit);
@@ -376,10 +399,13 @@ html.is-mac .dash-win-control {
   flex-direction: column;
   gap: 16px;
   padding: 20px 24px;
-  border: 1px solid rgba(var(--line-rgb), 0.08);
-  border-radius: 14px;
-  background: rgba(var(--panel-rgb), 0.82);
-  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.05);
+  border: 1px solid rgba(var(--line-rgb), 0.11);
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse 65% 55% at 92% 0%, rgba(var(--accent-rgb), 0.1), transparent 68%),
+    var(--surface-sheen),
+    rgba(var(--panel-rgb), 0.9);
+  box-shadow: inset 0 1px 0 rgba(var(--accent-rgb), 0.26), var(--card-shadow);
 }
 .dash-heatmap-title-row {
   display: flex;
@@ -428,9 +454,10 @@ html.is-mac .dash-win-control {
 .dash-heatmap-wrap {
   flex: none;
   padding: 16px;
-  border: 1px solid rgba(var(--line-rgb), 0.075);
-  border-radius: 10px;
-  background: rgba(var(--sunken-rgb), 0.62);
+  border: 1px solid rgba(var(--line-rgb), 0.08);
+  border-radius: 12px;
+  background: rgba(var(--sunken-rgb), 0.66);
+  box-shadow: var(--well-shadow);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -545,10 +572,13 @@ html.is-mac .dash-win-control {
   min-width: 0;
   min-height: 320px;
   padding: 20px;
-  border: 1px solid rgba(var(--line-rgb), 0.08);
-  border-radius: 14px;
-  background: rgba(var(--panel-rgb), 0.82);
-  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.05);
+  border: 1px solid rgba(var(--line-rgb), 0.11);
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse 65% 55% at 92% 0%, rgba(var(--accent-rgb), 0.1), transparent 68%),
+    var(--surface-sheen),
+    rgba(var(--panel-rgb), 0.9);
+  box-shadow: inset 0 1px 0 rgba(var(--accent-rgb), 0.26), var(--card-shadow);
 }
 .dash-chart { width: 100%; height: 100%; display: block; }
 .axis-base { stroke: var(--chart-axis); stroke-width: 1; }
@@ -584,10 +614,13 @@ html.is-mac .dash-win-control {
   gap: 4px;
   min-height: 0;
   padding: 16px;
-  border: 1px solid rgba(var(--line-rgb), 0.08);
-  border-radius: 14px;
-  background: rgba(var(--panel-rgb), 0.82);
-  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.05);
+  border: 1px solid rgba(var(--line-rgb), 0.11);
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse 75% 60% at 92% 0%, rgba(var(--blue-rgb), 0.1), transparent 68%),
+    var(--surface-sheen),
+    rgba(var(--panel-rgb), 0.9);
+  box-shadow: inset 0 1px 0 rgba(var(--blue-rgb), 0.26), var(--card-shadow);
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -667,16 +700,21 @@ html.is-mac .dash-win-control {
   gap: 20px;
 }
 .dash-breakdown-col {
+  --card-tint-rgb: var(--blue-rgb);
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
   padding: 20px 24px;
-  border: 1px solid rgba(var(--line-rgb), 0.08);
-  border-radius: 14px;
-  background: rgba(var(--panel-rgb), 0.82);
-  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.05);
+  border: 1px solid rgba(var(--line-rgb), 0.11);
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse 75% 55% at 92% 0%, rgba(var(--card-tint-rgb), 0.1), transparent 68%),
+    var(--surface-sheen),
+    rgba(var(--panel-rgb), 0.9);
+  box-shadow: inset 0 1px 0 rgba(var(--card-tint-rgb), 0.25), var(--card-shadow);
 }
+.dash-breakdown-col:nth-child(2) { --card-tint-rgb: var(--purple-rgb); }
 .dash-breakdown-title {
   color: var(--text);
   font-size: 14px;
@@ -720,9 +758,10 @@ html.is-mac .dash-win-control {
 .dash-bd-bar-bg {
   flex: 1;
   min-width: 32px;
-  height: 4px;
-  background: rgba(var(--overlay-rgb), 0.075);
+  height: 5px;
+  background: rgba(var(--sunken-rgb), 0.72);
   border-radius: 999px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
   overflow: hidden;
 }
 .dash-bd-bar-fill {
@@ -806,11 +845,12 @@ html.is-mac .dash-win-control {
   align-items: stretch;
   width: 100%;
   height: 30px;
-  border-radius: 8px;
+  border-radius: 10px;
   overflow: hidden;
-  border: 1px solid var(--line);
+  border: 1px solid rgba(var(--line-rgb), 0.09);
   background: rgb(var(--sunken-rgb));
-  gap: 2px;
+  box-shadow: var(--well-shadow);
+  gap: 3px;
   padding: 2px;
 }
 .dash-rot-seg {
@@ -820,7 +860,7 @@ html.is-mac .dash-win-control {
   justify-content: center;
   min-width: 0;
   padding: 0 6px;
-  border-radius: 6px;
+  border-radius: 7px;
   color: #141312;
   font-size: 11.5px;
   font-weight: 600;
@@ -860,9 +900,10 @@ html.is-mac .dash-win-control {
   align-items: center;
   gap: 6px;
   padding: 5px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: rgb(var(--sunken-rgb));
+  border-radius: 10px;
+  border: 1px solid rgba(var(--line-rgb), 0.1);
+  background: rgba(var(--sunken-rgb), 0.72);
+  box-shadow: var(--well-shadow);
   font-size: 12px;
   color: var(--text);
   font-variant-numeric: tabular-nums;
@@ -921,16 +962,23 @@ html.is-mac .dash-win-control {
   gap: 16px;
 }
 .dash-insight-panel {
+  --card-tint-rgb: var(--success-rgb);
   padding: 18px 20px;
-  border: 1px solid rgba(var(--line-rgb), 0.08);
-  border-radius: 14px;
-  background: rgba(var(--panel-rgb), 0.82);
-  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.05);
+  border: 1px solid rgba(var(--line-rgb), 0.11);
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse 75% 55% at 92% 0%, rgba(var(--card-tint-rgb), 0.11), transparent 68%),
+    var(--surface-sheen),
+    rgba(var(--panel-rgb), 0.9);
+  box-shadow: inset 0 1px 0 rgba(var(--card-tint-rgb), 0.27), var(--card-shadow);
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-width: 0;
 }
+.dash-rotation-panel,
+.dash-power-panel { --card-tint-rgb: var(--purple-rgb); }
+.dash-insights-grid > .dash-insight-panel:nth-child(2) { --card-tint-rgb: var(--orange-rgb); }
 .dash-insight-head {
   display: flex;
   align-items: baseline;
@@ -1015,9 +1063,10 @@ html.is-mac .dash-win-control {
 }
 .dash-insight-stat {
   padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: rgb(var(--sunken-rgb));
+  border-radius: 12px;
+  border: 1px solid rgba(var(--line-rgb), 0.08);
+  background: rgba(var(--sunken-rgb), 0.65);
+  box-shadow: var(--well-shadow);
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -1146,7 +1195,8 @@ html.is-mac .dash-win-control {
   :root:not([data-reduce-motion="off"]) .dash-header .icon-button,
   :root:not([data-reduce-motion="off"]) .dash-legend-row,
   :root:not([data-reduce-motion="off"]) .dash-bd-row,
-  :root:not([data-reduce-motion="off"]) .bar-seg { transition: none; }
+  :root:not([data-reduce-motion="off"]) .dash-card,
+  :root:not([data-reduce-motion="off"]) .bar-seg { transition: none; transform: none; }
 }
 
 :root[data-reduce-motion="on"] .range-btn,
@@ -1155,7 +1205,8 @@ html.is-mac .dash-win-control {
 :root[data-reduce-motion="on"] .dash-header .icon-button,
 :root[data-reduce-motion="on"] .dash-legend-row,
 :root[data-reduce-motion="on"] .dash-bd-row,
-:root[data-reduce-motion="on"] .bar-seg { transition: none; }
+:root[data-reduce-motion="on"] .dash-card,
+:root[data-reduce-motion="on"] .bar-seg { transition: none; transform: none; }
 
 .dash-power-panel { margin-top: 16px; }
 .dash-power-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
@@ -1179,7 +1230,7 @@ html.is-mac .dash-win-control {
 .dash-mini-btn { font-size: 11px; padding: 3px 9px; border-radius: 7px; }
 .dash-power-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
 @media (max-width: 860px) { .dash-power-grid { grid-template-columns: minmax(0, 1fr); } }
-.dash-sub-card { border: 1px solid rgba(var(--line-rgb), 0.075); border-radius: 10px; padding: 14px; background: rgba(var(--sunken-rgb), 0.55); }
+.dash-sub-card { border: 1px solid rgba(var(--line-rgb), 0.09); border-radius: 12px; padding: 14px; background: rgba(var(--sunken-rgb), 0.65); box-shadow: var(--well-shadow); }
 .dash-sub-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .dash-sub-title { font-size: 12px; font-weight: 600; color: var(--text); }
 .dash-clock-inputs { display: flex; align-items: center; gap: 5px; }

@@ -83,14 +83,17 @@ const DASHBOARD_CSS = `
   --surface: #17191f;
   --surface-sunken: #12141a;
   --surface-raised: #1e212a;
-  --border: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.14);
+  --border: rgba(255, 255, 255, 0.13);
+  --border-strong: rgba(255, 255, 255, 0.24);
   --text: #ededed;
   --text-secondary: #a1a5b0;
   --text-muted: #7c818e;
   --accent: #e07a5f;
-  --accent-soft: rgba(224, 122, 95, 0.14);
-  --accent-border: rgba(224, 122, 95, 0.34);
+  --accent-soft: rgba(224, 122, 95, 0.15);
+  --accent-border: rgba(224, 122, 95, 0.36);
+  --blue: #6aa9d9;
+  --purple: #b59be0;
+  --orange: #e69254;
   --green: #22c55e;
   --green-soft: rgba(34, 197, 94, 0.12);
   --green-text: #4ade80;
@@ -101,9 +104,11 @@ const DASHBOARD_CSS = `
   --red-soft: rgba(239, 68, 68, 0.12);
   --red-text: #f87171;
   --radius-xs: 6px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --elev-card: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -1px 0 rgba(0, 0, 0, 0.24), 0 10px 24px -12px rgba(0, 0, 0, 0.56), 0 3px 8px -2px rgba(0, 0, 0, 0.3);
+  --surface-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, transparent 46%, rgba(0, 0, 0, 0.1) 100%);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --font-sans: "Instrument Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -441,9 +446,11 @@ input:focus-visible {
 }
 
 .kpi-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
+  --card-tint-rgb: 224, 122, 95;
+  background: radial-gradient(ellipse 80% 70% at 92% 0%, rgba(var(--card-tint-rgb), 0.12), transparent 68%), var(--surface-sheen), var(--surface);
+  border: 1px solid rgba(255, 255, 255, 0.11);
   border-radius: var(--radius-md);
+  box-shadow: inset 0 1px 0 rgba(var(--card-tint-rgb), 0.3), var(--elev-card);
   padding: 16px;
   min-width: 0;
   height: 100%;
@@ -452,6 +459,9 @@ input:focus-visible {
   justify-content: space-between;
   gap: 8px;
 }
+.kpi-card:nth-child(2) { --card-tint-rgb: 230, 146, 84; }
+.kpi-card:nth-child(3) { --card-tint-rgb: 106, 169, 217; }
+.kpi-card:nth-child(4) { --card-tint-rgb: 34, 197, 94; }
 
 .kpi-label {
   font-size: 12px;
@@ -533,9 +543,10 @@ input:focus-visible {
 }
 
 .card {
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: radial-gradient(ellipse 75% 55% at 92% 0%, rgba(106, 169, 217, 0.1), transparent 68%), var(--surface-sheen), var(--surface);
+  border: 1px solid rgba(255, 255, 255, 0.11);
   border-radius: var(--radius-md);
+  box-shadow: inset 0 1px 0 rgba(106, 169, 217, 0.24), var(--elev-card);
   padding: 16px;
   min-width: 0;
   display: flex;
@@ -551,9 +562,10 @@ input:focus-visible {
 }
 
 .provider-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--surface-sheen), var(--surface);
+  border: 1px solid rgba(255, 255, 255, 0.11);
   border-radius: var(--radius-md);
+  box-shadow: var(--elev-card);
   padding: 16px;
   min-width: 0;
   height: 100%;

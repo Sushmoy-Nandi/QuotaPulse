@@ -47,6 +47,12 @@
   --red-rgb: 239, 90, 94;
   --red: rgb(var(--red-rgb));
   --shadow: rgba(0, 0, 0, 0.44);
+  --elev-card: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -1px 0 rgba(0, 0, 0, 0.22), 0 8px 20px -10px rgba(0, 0, 0, 0.56), 0 2px 6px -1px rgba(0, 0, 0, 0.28);
+  --elev-card-hover: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.22), 0 12px 26px -10px rgba(0, 0, 0, 0.64), 0 4px 10px -2px rgba(0, 0, 0, 0.34);
+  --elev-well: inset 0 2px 5px rgba(0, 0, 0, 0.28), inset 0 0 0 1px rgba(var(--line-rgb), 0.05), 0 1px 0 rgba(255, 255, 255, 0.04);
+  --elev-button: inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 -1px 0 rgba(0, 0, 0, 0.24), 0 3px 8px -3px rgba(0, 0, 0, 0.42);
+  --elev-bar: inset 0 1px 2px rgba(0, 0, 0, 0.34), 0 1px 0 rgba(255, 255, 255, 0.05);
+  --surface-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, transparent 45%, rgba(0, 0, 0, 0.09) 100%);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --mono-font: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
@@ -606,6 +612,12 @@ html.is-mac:not(.floating-bubble-collapsed-left):not(.floating-bubble-collapsed-
   width: auto;
   justify-content: flex-end;
 }
+/* macOS already shows native minimize/close traffic lights on the left, so keep
+   the lone inactive pin button hidden in Settings unless hovered/focused or pinned. */
+html.is-mac:not(.floating-bubble-collapsed-left):not(.floating-bubble-collapsed-right) .shell.settings-open:not(.tray-mode) .title-controls:not(:has(.actions-hotspot:hover)):not(:has(.window-actions:hover)):not(:has(.window-actions:focus-within)) .window-actions:not(:has(.active)) {
+  opacity: 0;
+  pointer-events: none;
+}
 .actions-hotspot:hover ~ .window-actions, .window-actions:hover, .window-actions:focus-within, .shell.settings-open .window-actions {
   opacity: 1;
   pointer-events: auto;
@@ -914,27 +926,28 @@ span.settings-note.settings-item-desc {
 .settings-collapsible-group {
   gap: 0;
   min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: rgb(var(--panel-rgb));
-  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.04);
+  border: 1px solid rgba(var(--line-rgb), 0.11);
+  border-radius: 15px;
+  background: var(--surface-sheen), rgba(var(--panel-rgb), 0.88);
+  box-shadow: var(--elev-card);
   /* clip, not hidden: preserves intrinsic sizing inside the constrained grid. */
   overflow: clip;
-  transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out);
+  transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out), transform 160ms var(--ease-out);
 }
 .settings-collapsible-group:not(.expanded):hover {
-  border-color: var(--line-strong);
+  border-color: rgba(var(--line-rgb), 0.2);
+  box-shadow: var(--elev-card-hover);
 }
 .settings-collapsible-group + .settings-collapsible-group {
-  border-top: 1px solid var(--line);
-  box-shadow: none;
+  border-top: 1px solid rgba(var(--line-rgb), 0.11);
+  box-shadow: var(--elev-card);
 }
-.settings-collapsible-group:first-child { border-radius: 12px; }
-.settings-collapsible-group:last-child { border-radius: 12px; }
+.settings-collapsible-group:first-child { border-radius: 15px; }
+.settings-collapsible-group:last-child { border-radius: 15px; }
 .settings-collapsible-group.expanded {
   border-color: var(--line-strong);
-  background: rgb(var(--panel-rgb));
-  box-shadow: inset 2px 0 0 var(--accent);
+  background: var(--surface-sheen), rgb(var(--panel-rgb));
+  box-shadow: inset 3px 0 0 var(--accent), var(--elev-card-hover);
 }
 .settings-section-toggle {
   display: grid;
@@ -3069,22 +3082,26 @@ html.is-windows .settings-panel select option {
   column-gap: 12px;
   padding: 15px 16px;
   overflow: hidden;
-  border: 1px solid rgba(var(--line-rgb), 0.1);
-  border-radius: 14px;
+  border: 1px solid rgba(var(--line-rgb), 0.12);
+  border-radius: 18px;
   background:
-    radial-gradient(ellipse 68% 105% at 94% 0%, rgba(var(--accent-rgb), 0.13), transparent 62%),
-    rgba(var(--panel-rgb), 0.84);
-  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.06);
+    radial-gradient(ellipse 72% 110% at 92% -4%, rgba(var(--accent-rgb), 0.18), transparent 62%),
+    radial-gradient(ellipse 52% 85% at 8% 106%, rgba(var(--purple-rgb), 0.11), transparent 66%),
+    var(--surface-sheen),
+    rgba(var(--panel-rgb), 0.9);
+  box-shadow:
+    inset 0 1px 0 rgba(var(--accent-rgb), 0.3),
+    var(--elev-card);
   backdrop-filter: none;
 }
 .total-panel::before {
   content: "";
   position: absolute;
-  left: 16px;
-  right: 16px;
+  left: 20px;
+  right: 20px;
   top: 0;
   height: 1px;
-  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.55), rgba(var(--accent-rgb), 0.08) 45%, transparent 80%);
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.65), rgba(var(--purple-rgb), 0.22) 48%, transparent 82%);
   pointer-events: none;
 }
 .label-row {
@@ -3135,10 +3152,11 @@ html.is-windows .settings-panel select option {
   grid-area: cost;
   margin-top: 0;
   padding: 2px 8px;
-  border: 1px solid rgba(var(--accent-rgb), 0.24);
+  border: 1px solid rgba(var(--orange-rgb), 0.36);
   border-radius: 999px;
-  background: rgba(var(--accent-rgb), 0.09);
-  color: var(--accent);
+  background: rgba(var(--orange-rgb), 0.14);
+  color: var(--orange);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 2px 6px rgba(0, 0, 0, 0.22);
   font-family: var(--mono-font, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   font-size: 11px;
   font-weight: 600;
@@ -3228,35 +3246,40 @@ html.is-windows .settings-panel select option {
 /* Home hierarchy: quiet secondary modules (Tools, Devices, Models) recede so
    Limits and Activity carry the visual weight. */
 .home-module {
+  --card-tint-rgb: var(--blue-rgb);
   display: grid;
   width: 100%;
   min-width: 0;
   gap: 8px;
   padding: 13px 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: rgba(var(--panel-rgb), 0.65);
+  border: 1px solid rgba(var(--line-rgb), 0.11);
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse 80% 70% at 88% 0%, rgba(var(--card-tint-rgb), 0.11), transparent 68%),
+    var(--surface-sheen),
+    rgba(var(--panel-rgb), 0.88);
+  box-shadow: inset 0 1px 0 rgba(var(--card-tint-rgb), 0.28), var(--elev-card);
   color: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
+  transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out), transform 160ms var(--ease-out);
 }
 .home-module:hover,
 .home-module:focus-visible {
-  border-color: var(--line-strong);
-  background: rgba(var(--panel-rgb), 0.92);
+  border-color: rgba(var(--line-rgb), 0.22);
+  background:
+    radial-gradient(ellipse 80% 70% at 88% 0%, rgba(var(--card-tint-rgb), 0.16), transparent 68%),
+    var(--surface-sheen),
+    rgba(var(--raised-rgb), 0.88);
+  box-shadow: inset 0 1px 0 rgba(var(--card-tint-rgb), 0.38), var(--elev-card-hover);
+  transform: translateY(-1px);
 }
-.home-module-limits,
-.home-module-trends {
-  background: rgb(var(--panel-rgb));
-  border-color: var(--line-strong);
-  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.04);
-}
+.home-module-limits { --card-tint-rgb: var(--success-rgb); }
+.home-module-trends { --card-tint-rgb: var(--accent-rgb); }
 .home-module-limits:hover,
 .home-module-limits:focus-visible,
 .home-module-trends:hover,
 .home-module-trends:focus-visible {
-  background: rgb(var(--panel-rgb));
   border-color: rgba(var(--line-rgb), 0.24);
 }
 .home-module:focus-visible {
@@ -3472,9 +3495,10 @@ html.is-windows .settings-panel select option {
   min-width: 0;
   gap: 5px;
   padding: 7px 9px;
-  border: 1px solid rgba(var(--line-rgb), 0.065);
-  border-radius: 8px;
-  background: rgba(var(--sunken-rgb), 0.45);
+  border: 1px solid rgba(var(--line-rgb), 0.08);
+  border-radius: 10px;
+  background: rgba(var(--sunken-rgb), 0.62);
+  box-shadow: var(--elev-well);
 }
 .home-limit-window-line {
   display: flex;
@@ -3773,19 +3797,31 @@ html.is-windows .settings-panel select option {
 }
 
 .row {
+  --card-tint-rgb: var(--blue-rgb);
   display: grid;
   min-width: 0;
   gap: 8px;
   padding: 12px 14px;
-  border: 1px solid rgba(var(--line-rgb), 0.08);
-  border-radius: 12px;
-  background: rgba(var(--panel-rgb), 0.78);
-  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.04);
-  transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out);
+  border: 1px solid rgba(var(--line-rgb), 0.11);
+  border-radius: 15px;
+  background:
+    radial-gradient(ellipse 60% 80% at 0% 0%, rgba(var(--card-tint-rgb), 0.085), transparent 68%),
+    var(--surface-sheen),
+    rgba(var(--panel-rgb), 0.88);
+  box-shadow: inset 0 1px 0 rgba(var(--card-tint-rgb), 0.22), var(--elev-card);
+  transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out), transform 160ms var(--ease-out);
 }
 .row:hover {
-  border-color: rgba(var(--line-rgb), 0.16);
-  background: rgba(var(--raised-rgb), 0.72);
+  border-color: rgba(var(--line-rgb), 0.22);
+  background:
+    radial-gradient(ellipse 60% 80% at 0% 0%, rgba(var(--card-tint-rgb), 0.14), transparent 68%),
+    var(--surface-sheen),
+    rgba(var(--raised-rgb), 0.86);
+  box-shadow: inset 0 1px 0 rgba(var(--card-tint-rgb), 0.36), var(--elev-card-hover);
+  transform: translateY(-1px);
+}
+.shell.session-mode .row {
+  --card-tint-rgb: var(--purple-rgb);
 }
 .session-pager-host {
   position: relative;
@@ -3859,10 +3895,15 @@ html.is-windows .settings-panel select option {
   width: 30px;
   height: 30px;
   flex: 0 0 30px;
-  border: 1px solid rgba(var(--line-rgb), 0.09);
-  border-radius: 9px;
-  background: rgba(var(--overlay-rgb), 0.045);
+  border: 1px solid rgba(var(--blue-rgb), 0.3);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(var(--blue-rgb), 0.2), rgba(var(--blue-rgb), 0.08));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 3px 8px -2px rgba(0, 0, 0, 0.34);
   color: var(--text);
+}
+.shell.session-mode .row-icon-well {
+  border-color: rgba(var(--purple-rgb), 0.32);
+  background: linear-gradient(180deg, rgba(var(--purple-rgb), 0.22), rgba(var(--purple-rgb), 0.09));
 }
 .dot {
   width: 8px;
@@ -3958,13 +3999,13 @@ html.is-windows .settings-panel select option {
   margin-left: 40px;
   width: calc(100% - 40px);
 }
-.bar { width: 100%; height: 3px; overflow: hidden; border-radius: 999px; background: rgba(var(--overlay-rgb), 0.075); box-shadow: none; }
+.bar { width: 100%; height: 5px; overflow: hidden; border-radius: 999px; background: rgba(var(--sunken-rgb), 0.72); box-shadow: var(--elev-bar); }
 .bar-fill {
   width: 100%;
   height: 100%;
   border-radius: 999px;
   background: var(--blue);
-  opacity: 0.92;
+  opacity: 0.94;
   transform: scaleX(var(--bar-scale, 0));
   transform-origin: left center;
   transition: transform 420ms var(--ease-out);
@@ -3974,10 +4015,10 @@ html.is-windows .settings-panel select option {
 .row.local .row-name::after {
   flex: 0 0 auto;
   padding: 2px 6px;
-  border: 1px solid rgba(var(--line-rgb), 0.14);
+  border: 1px solid rgba(var(--success-rgb), 0.34);
   border-radius: 999px;
-  background: rgba(var(--overlay-rgb), 0.04);
-  color: var(--text-secondary);
+  background: rgba(var(--success-rgb), 0.13);
+  color: var(--success);
   font-size: 8.5px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -4126,9 +4167,10 @@ html.is-windows .settings-panel select option {
 .shell.session-mode .row-detail:not(:empty) {
   margin-top: 1px;
   padding: 1px 6px;
-  border: 1px solid rgba(var(--line-rgb), 0.08);
-  border-radius: 5px;
-  background: rgba(var(--overlay-rgb), 0.04);
+  border: 1px solid rgba(var(--purple-rgb), 0.26);
+  border-radius: 7px;
+  background: rgba(var(--purple-rgb), 0.1);
+  color: var(--purple);
 }
 .shell.session-mode .row-title,
 .shell.session-mode .row-detail {
@@ -4211,18 +4253,27 @@ html.is-windows .settings-panel select option {
 }
 .dashboard-panel::-webkit-scrollbar { width: 0; height: 0; }
 .w-dash-card {
+  --card-tint-rgb: var(--blue-rgb);
   display: grid;
   gap: 10px;
   padding: 13px 14px;
-  border: 1px solid rgba(var(--line-rgb), 0.08);
-  border-radius: 12px;
-  background: rgba(var(--panel-rgb), 0.8);
-  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.045);
+  border: 1px solid rgba(var(--line-rgb), 0.11);
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse 75% 75% at 90% 0%, rgba(var(--card-tint-rgb), 0.12), transparent 68%),
+    var(--surface-sheen),
+    rgba(var(--panel-rgb), 0.88);
+  box-shadow: inset 0 1px 0 rgba(var(--card-tint-rgb), 0.3), var(--elev-card);
   min-width: 0;
-  transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out);
+  transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out), transform 160ms var(--ease-out);
 }
+.w-dash-card:nth-child(1) { --card-tint-rgb: var(--accent-rgb); }
+.w-dash-card:nth-child(2) { --card-tint-rgb: var(--blue-rgb); }
+.w-dash-card:nth-child(3) { --card-tint-rgb: var(--purple-rgb); }
 .w-dash-card:hover {
-  border-color: rgba(var(--line-rgb), 0.16);
+  border-color: rgba(var(--line-rgb), 0.22);
+  box-shadow: inset 0 1px 0 rgba(var(--card-tint-rgb), 0.38), var(--elev-card-hover);
+  transform: translateY(-1px);
 }
 .w-dash-head {
   display: flex;
@@ -4281,9 +4332,10 @@ html.is-windows .settings-panel select option {
   gap: 6px;
   min-height: 34px;
   padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: rgba(var(--sunken-rgb), 0.5);
+  border: 1px solid rgba(var(--line-rgb), 0.12);
+  border-radius: 11px;
+  background: linear-gradient(180deg, rgba(var(--raised-rgb), 0.72), rgba(var(--sunken-rgb), 0.7));
+  box-shadow: var(--elev-button);
   color: var(--text);
   font-size: 11px;
   font-weight: 500;
@@ -4291,12 +4343,13 @@ html.is-windows .settings-panel select option {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 140ms var(--ease-out);
 }
 .w-dash-btn:hover {
-  background: rgba(var(--accent-rgb), 0.09);
-  border-color: rgba(var(--accent-rgb), 0.38);
+  background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.2), rgba(var(--accent-rgb), 0.1));
+  border-color: rgba(var(--accent-rgb), 0.48);
   color: var(--text);
+  transform: translateY(-1px);
 }
 .w-dash-btn .ui-icon {
   color: var(--text-secondary);
@@ -4362,7 +4415,7 @@ html.is-windows .w-dash-select option {
   padding: 2px 8px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(var(--overlay-rgb), 0.045);
+  background: rgba(var(--overlay-rgb), 0.05);
   color: var(--text-secondary);
   font-size: 10px;
   font-weight: 600;
@@ -4371,8 +4424,8 @@ html.is-windows .w-dash-select option {
   white-space: nowrap;
 }
 .w-dash-pill.is-accent {
-  border-color: rgba(var(--accent-rgb), 0.3);
-  background: rgba(var(--accent-rgb), 0.1);
+  border-color: rgba(var(--accent-rgb), 0.36);
+  background: rgba(var(--accent-rgb), 0.13);
   color: var(--accent);
 }
 .w-dash-branch {
@@ -4406,15 +4459,16 @@ html.is-windows .w-dash-select option {
   justify-content: space-between;
   gap: 10px;
   padding: 7px 10px;
-  border: 1px solid rgba(var(--line-rgb), 0.075);
-  border-radius: 8px;
-  background: rgba(var(--sunken-rgb), 0.45);
+  border: 1px solid rgba(var(--line-rgb), 0.08);
+  border-radius: 10px;
+  background: rgba(var(--sunken-rgb), 0.6);
+  box-shadow: var(--elev-well);
   font-size: 11px;
   min-width: 0;
   transition: border-color 140ms var(--ease-out);
 }
 .w-dash-row:hover {
-  border-color: var(--line-strong);
+  border-color: rgba(var(--line-rgb), 0.24);
 }
 .w-dash-row-left {
   display: flex;
@@ -4544,38 +4598,48 @@ html.is-windows .w-dash-select option {
   gap: 6px;
   width: 100%;
   min-height: 34px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: rgb(var(--panel-rgb));
-  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.04);
-  color: var(--text-secondary);
+  border: 1px solid rgba(var(--accent-rgb), 0.36);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.18), rgba(var(--accent-rgb), 0.08));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 6px 16px -6px rgba(var(--accent-rgb), 0.35), 0 2px 6px rgba(0, 0, 0, 0.28);
+  color: var(--accent);
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
-  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 140ms var(--ease-out);
 }
 .w-dash-footer-btn:hover {
-  border-color: var(--line-strong);
-  background: rgba(var(--overlay-rgb), 0.05);
+  border-color: rgba(var(--accent-rgb), 0.56);
+  background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.26), rgba(var(--accent-rgb), 0.12));
   color: var(--text);
+  transform: translateY(-1px);
 }
 .service-status-row {
+  --card-tint-rgb: var(--blue-rgb);
   display: grid;
   width: 100%;
   min-width: 0;
   gap: 7px;
   padding: 13px 14px;
-  border: 1px solid rgba(var(--line-rgb), 0.08);
-  border-radius: 12px;
-  background: rgba(var(--panel-rgb), 0.8);
-  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.045);
+  border: 1px solid rgba(var(--line-rgb), 0.11);
+  border-radius: 15px;
+  background:
+    radial-gradient(ellipse 75% 75% at 90% 0%, rgba(var(--card-tint-rgb), 0.11), transparent 68%),
+    var(--surface-sheen),
+    rgba(var(--panel-rgb), 0.88);
+  box-shadow: inset 0 1px 0 rgba(var(--card-tint-rgb), 0.26), var(--elev-card);
   color: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out);
+  transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out), transform 160ms var(--ease-out);
 }
+.service-status-ok { --card-tint-rgb: var(--success-rgb); }
+.service-status-degraded { --card-tint-rgb: var(--yellow-rgb); }
+.service-status-outage { --card-tint-rgb: var(--red-rgb); }
 .service-status-row:hover {
-  border-color: var(--line-strong);
+  border-color: rgba(var(--line-rgb), 0.22);
+  box-shadow: inset 0 1px 0 rgba(var(--card-tint-rgb), 0.36), var(--elev-card-hover);
+  transform: translateY(-1px);
 }
 .service-status-row:hover .service-status-description {
   color: var(--text);
@@ -4616,7 +4680,7 @@ html.is-windows .w-dash-select option {
   padding: 2px 8px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
-  background: rgba(var(--overlay-rgb), 0.04);
+  background: rgba(var(--overlay-rgb), 0.05);
   color: var(--muted);
   font-size: 9.5px;
   font-weight: 600;
@@ -4660,15 +4724,28 @@ html.is-windows .w-dash-select option {
   min-width: 0;
   gap: 11px;
   padding: 13px 14px;
-  border: 1px solid rgba(var(--line-rgb), 0.08);
-  border-radius: 12px;
-  background: rgba(var(--panel-rgb), 0.8);
-  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.045);
-  transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out);
+  border: 1px solid rgba(var(--line-rgb), 0.11);
+  border-radius: 16px;
+  background: var(--surface-sheen), rgba(var(--panel-rgb), 0.88);
+  box-shadow: var(--elev-card);
+  transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out), transform 160ms var(--ease-out);
+}
+.limits-panel .limit-row[data-limit-status="ok"] { --card-tint-rgb: var(--success-rgb); }
+.limits-panel .limit-row[data-limit-status="unauthorized"] { --card-tint-rgb: var(--orange-rgb); }
+.limits-panel .limit-row[data-limit-status="rateLimited"],
+.limits-panel .limit-row[data-limit-status="sourceRateLimited"] { --card-tint-rgb: var(--yellow-rgb); }
+.limits-panel .limit-row[data-limit-status="error"] { --card-tint-rgb: var(--red-rgb); }
+.limits-panel .limit-row:is([data-limit-status="ok"], [data-limit-status="unauthorized"], [data-limit-status="rateLimited"], [data-limit-status="sourceRateLimited"], [data-limit-status="error"]) {
+  background:
+    radial-gradient(ellipse 75% 65% at 92% 0%, rgba(var(--card-tint-rgb), 0.11), transparent 68%),
+    var(--surface-sheen),
+    rgba(var(--panel-rgb), 0.9);
+  box-shadow: inset 0 1px 0 rgba(var(--card-tint-rgb), 0.28), var(--elev-card);
 }
 .limits-panel .limit-row:hover {
-  border-color: rgba(var(--line-rgb), 0.16);
-  background: rgba(var(--raised-rgb), 0.72);
+  border-color: rgba(var(--line-rgb), 0.22);
+  box-shadow: var(--elev-card-hover);
+  transform: translateY(-1px);
 }
 /* Unsigned / empty provider rows sit quietly at compact height so live quota
    instruments stay above the fold. renderProviderWindows() always appends an
@@ -4745,11 +4822,18 @@ html.is-windows .w-dash-select option {
   padding: 2px 8px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(var(--overlay-rgb), 0.04);
+  background: rgba(var(--overlay-rgb), 0.06);
   color: var(--text-secondary);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   font-size: 9.5px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.3;
+}
+.limits-panel .limit-row[data-limit-status="ok"] > .limit-head > .limit-plan:not(.subscription-plan-wrap):not(:empty),
+.limits-panel .limit-row[data-limit-status="ok"] .subscription-plan-trigger:not(:empty) {
+  border-color: rgba(var(--blue-rgb), 0.3);
+  background: rgba(var(--blue-rgb), 0.1);
+  color: var(--blue);
 }
 .limits-panel .limit-row[data-limit-status="unauthorized"] > .limit-head > .limit-plan:not(:empty) {
   border-color: rgba(var(--orange-rgb), 0.3);
@@ -5130,9 +5214,10 @@ html.is-windows .limit-live-badge {
 .limits-panel .limit-window:not(.limit-window-note) {
   gap: 7px;
   padding: 9px 11px;
-  border: 1px solid rgba(var(--line-rgb), 0.075);
-  border-radius: 9px;
-  background: rgba(var(--sunken-rgb), 0.5);
+  border: 1px solid rgba(var(--line-rgb), 0.08);
+  border-radius: 12px;
+  background: rgba(var(--sunken-rgb), 0.62);
+  box-shadow: var(--elev-well);
 }
 .limit-window-wide {
   grid-column: 1 / -1;
@@ -5164,10 +5249,11 @@ html.is-windows .limit-live-badge {
 .limit-meter {
   position: relative;
   width: 100%;
-  height: 6px;
+  height: 7px;
   overflow: hidden;
   border-radius: 999px;
-  background: rgba(var(--overlay-rgb), 0.09);
+  background: rgba(var(--sunken-rgb), 0.75);
+  box-shadow: var(--elev-bar);
 }
 .limit-meter::after {
   content: "";
@@ -6815,10 +6901,13 @@ html.native-liquid-glass .view-switcher-menu-item { border-radius: 9px; }
   flex-direction: column;
   gap: 11px;
   padding: 13px 14px;
-  border: 1px solid rgba(var(--line-rgb), 0.08);
-  border-radius: 12px;
-  background: rgba(var(--panel-rgb), 0.8);
-  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.045);
+  border: 1px solid rgba(var(--line-rgb), 0.11);
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse 75% 65% at 92% 0%, rgba(var(--accent-rgb), 0.12), transparent 66%),
+    var(--surface-sheen),
+    rgba(var(--panel-rgb), 0.88);
+  box-shadow: inset 0 1px 0 rgba(var(--accent-rgb), 0.28), var(--elev-card);
 }
 .trends-cap {
   flex: none;
@@ -6859,9 +6948,10 @@ html.native-liquid-glass .view-switcher-menu-item { border-radius: 9px; }
 }
 .trends-readout {
   padding: 2px 8px;
-  border: 1px solid rgba(var(--accent-rgb), 0.28);
+  border: 1px solid rgba(var(--accent-rgb), 0.34);
   border-radius: 999px;
-  background: rgba(var(--accent-rgb), 0.09);
+  background: rgba(var(--accent-rgb), 0.13);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 2px 5px rgba(0, 0, 0, 0.2);
   color: var(--accent);
   font-family: var(--mono-font, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   font-size: 9.5px;
@@ -6904,9 +6994,10 @@ html.native-liquid-glass .view-switcher-menu-item { border-radius: 9px; }
   flex-direction: column;
   gap: 8px;
   cursor: pointer;
-  border: 1px solid rgba(var(--line-rgb), 0.075);
-  border-radius: 9px;
-  background: rgba(var(--sunken-rgb), 0.55);
+  border: 1px solid rgba(var(--line-rgb), 0.08);
+  border-radius: 12px;
+  background: rgba(var(--sunken-rgb), 0.65);
+  box-shadow: var(--elev-well);
   padding: 12px 12px 10px;
   transition: border-color 140ms var(--ease-out);
 }
@@ -7002,19 +7093,29 @@ html.native-liquid-glass .view-switcher-menu-item { border-radius: 9px; }
   }
 }
 .trends-stat {
+  --card-tint-rgb: var(--blue-rgb);
   display: flex;
   flex-direction: column;
   gap: 5px;
   min-width: 0;
   padding: 12px 14px;
-  border: 1px solid rgba(var(--line-rgb), 0.08);
-  border-radius: 12px;
-  background: rgba(var(--panel-rgb), 0.8);
-  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.045);
-  transition: border-color 150ms var(--ease-out);
+  border: 1px solid rgba(var(--line-rgb), 0.11);
+  border-radius: 15px;
+  background:
+    radial-gradient(ellipse 80% 70% at 90% 0%, rgba(var(--card-tint-rgb), 0.12), transparent 68%),
+    var(--surface-sheen),
+    rgba(var(--panel-rgb), 0.88);
+  box-shadow: inset 0 1px 0 rgba(var(--card-tint-rgb), 0.3), var(--elev-card);
+  transition: border-color 160ms var(--ease-out), transform 160ms var(--ease-out);
 }
+.trends-stat:nth-child(1) { --card-tint-rgb: var(--blue-rgb); }
+.trends-stat:nth-child(2) { --card-tint-rgb: var(--purple-rgb); }
+.trends-stat:nth-child(3) { --card-tint-rgb: var(--success-rgb); }
+.trends-stat:nth-child(4) { --card-tint-rgb: var(--orange-rgb); }
 .trends-stat:hover {
   border-color: var(--line-strong);
+  box-shadow: inset 0 1px 0 rgba(var(--card-tint-rgb), 0.38), var(--elev-card-hover);
+  transform: translateY(-1px);
 }
 .trends-stat-k {
   overflow: hidden;
@@ -8389,6 +8490,14 @@ html.native-liquid-glass .view-switcher-menu-item { border-radius: 9px; }
   .home-limit-provider-row,
   .status-provider-row { transition: none; }
   .tool-preference-main .cursor-disclosure-icon { transition: none; }
+  :root:not([data-reduce-motion="off"]) :is(.settings-collapsible-group, .home-module, .row, .w-dash-card, .w-dash-btn, .w-dash-footer-btn, .service-status-row, .limits-panel .limit-row, .trends-stat) {
+    transition: none;
+    transform: none;
+  }
+}
+:root[data-reduce-motion="on"] :is(.settings-collapsible-group, .home-module, .row, .w-dash-card, .w-dash-btn, .w-dash-footer-btn, .service-status-row, .limits-panel .limit-row, .trends-stat) {
+  transition: none;
+  transform: none;
 }
 
 /* Notifications Studio — structured matte channel cards on the 4px grid,
@@ -9006,10 +9115,13 @@ html.native-liquid-glass .view-switcher-menu-item { border-radius: 9px; }
 .rotation-panel {
   margin: 0;
   padding: 13px 14px;
-  border-radius: 12px;
-  border: 1px solid rgba(var(--line-rgb), 0.085);
-  background: rgba(var(--panel-rgb), 0.82);
-  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.045);
+  border-radius: 16px;
+  border: 1px solid rgba(var(--line-rgb), 0.11);
+  background:
+    radial-gradient(ellipse 75% 65% at 92% 0%, rgba(var(--purple-rgb), 0.12), transparent 66%),
+    var(--surface-sheen),
+    rgba(var(--panel-rgb), 0.88);
+  box-shadow: inset 0 1px 0 rgba(var(--purple-rgb), 0.28), var(--elev-card);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -9058,10 +9170,11 @@ html.native-liquid-glass .view-switcher-menu-item { border-radius: 9px; }
   align-items: stretch;
   width: 100%;
   height: 22px;
-  border-radius: 7px;
+  border-radius: 10px;
   overflow: hidden;
-  border: 1px solid var(--line);
+  border: 1px solid rgba(var(--line-rgb), 0.09);
   background: rgba(var(--sunken-rgb), 0.72);
+  box-shadow: var(--elev-well);
   gap: 3px;
   padding: 2px;
 }
@@ -9071,7 +9184,7 @@ html.native-liquid-glass .view-switcher-menu-item { border-radius: 9px; }
   justify-content: center;
   min-width: 4px;
   padding: 0 5px;
-  border-radius: 5px;
+  border-radius: 7px;
   color: #141312;
   font-size: 10px;
   font-weight: 600;
@@ -9101,9 +9214,10 @@ html.native-liquid-glass .view-switcher-menu-item { border-radius: 9px; }
   gap: 2px;
   min-width: 0;
   padding: 6px 9px;
-  border: 1px solid rgba(var(--line-rgb), 0.075);
-  border-radius: 8px;
-  background: rgba(var(--sunken-rgb), 0.45);
+  border: 1px solid rgba(var(--line-rgb), 0.08);
+  border-radius: 10px;
+  background: rgba(var(--sunken-rgb), 0.6);
+  box-shadow: var(--elev-well);
 }
 .rotation-step-head {
   display: flex;

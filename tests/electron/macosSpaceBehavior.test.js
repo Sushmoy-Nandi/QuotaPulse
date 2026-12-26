@@ -7,8 +7,12 @@ const test = require('node:test');
 
 const {
   NS_WINDOW_COLLECTION_BEHAVIOR_MOVE_TO_ACTIVE_SPACE,
+  NS_WINDOW_LEVEL_BELOW_NORMAL,
+  NS_WINDOW_LEVEL_NORMAL,
   createMacSpaceApi,
-  setMoveToActiveSpace
+  createMacWindowLevelApi,
+  setMoveToActiveSpace,
+  setWindowBelowNormal
 } = require('../../src/electron/macosSpaceBehavior');
 
 function fakeKoffi(initialBehavior) {
@@ -58,6 +62,36 @@ test('native bridge is a no-op away from macOS', () => {
     }
   };
   assert.equal(setMoveToActiveSpace(win, true, { platform: 'linux' }), false);
+  assert.equal(setWindowBelowNormal(win, true, { platform: 'linux' }), false);
+});
+
+test('window level bridge lowers desktop-pinned windows below normal and restores normal level', () => {
+  const selectors = new Map([
+    ['window', 21n],
+    ['setLevel:', 22n]
+  ]);
+  const calls = [];
+  const levelKoffi = {
+    load() {
+      return {
+        func(name, returnType, argumentTypes) {
+          if (name === 'sel_registerName') return (selector) => selectors.get(selector);
+          if (name === 'objc_msgSend' && returnType === 'uintptr_t') return () => 201n;
+          if (name === 'objc_msgSend' && argumentTypes[2] === 'int64_t') {
+            return (receiver, selector, level) => calls.push({ receiver, selector, level });
+          }
+          throw new Error(`Unexpected native function: ${name}`);
+        }
+      };
+    }
+  };
+  const api = createMacWindowLevelApi(levelKoffi);
+  assert.equal(api.setLevel(200n, NS_WINDOW_LEVEL_BELOW_NORMAL), true);
+  assert.equal(api.setLevel(200n, NS_WINDOW_LEVEL_NORMAL), true);
+  assert.deepEqual(calls, [
+    { receiver: 201n, selector: 22n, level: -1 },
+    { receiver: 201n, selector: 22n, level: 0 }
+  ]);
 });
 
 test('main process reapplies the complete Space policy before showing either mode', () => {

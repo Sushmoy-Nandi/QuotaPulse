@@ -5,8 +5,11 @@
 // need, and keep the bridge lazy/best-effort so other platforms never load it.
 
 const NS_WINDOW_COLLECTION_BEHAVIOR_MOVE_TO_ACTIVE_SPACE = 1n << 1n;
+const NS_WINDOW_LEVEL_NORMAL = 0;
+const NS_WINDOW_LEVEL_BELOW_NORMAL = -1;
 
 let macSpaceApi = null;
+let macWindowLevelApi = null;
 
 function nativeHandleValue(win) {
   const handle = win.getNativeWindowHandle();
@@ -60,8 +63,55 @@ function setMoveToActiveSpace(win, enabled, options = {}) {
   }
 }
 
+function createMacWindowLevelApi(koffi) {
+  const objc = koffi.load('/usr/lib/libobjc.A.dylib');
+  const selRegisterName = objc.func('sel_registerName', 'uintptr_t', ['str']);
+  const sendUintptr = objc.func('objc_msgSend', 'uintptr_t', ['uintptr_t', 'uintptr_t']);
+  const sendVoidWithInt64 = objc.func('objc_msgSend', 'void', ['uintptr_t', 'uintptr_t', 'int64_t']);
+  const windowSelector = selRegisterName('window');
+  const setLevelSelector = selRegisterName('setLevel:');
+
+  return {
+    setLevel(viewHandle, level) {
+      const nativeWindow = sendUintptr(viewHandle, windowSelector);
+      if (!nativeWindow) return false;
+      sendVoidWithInt64(nativeWindow, setLevelSelector, level);
+      return true;
+    }
+  };
+}
+
+function loadMacWindowLevelApi() {
+  if (macWindowLevelApi !== null) return macWindowLevelApi;
+  try {
+    macWindowLevelApi = createMacWindowLevelApi(require('koffi'));
+  } catch {
+    macWindowLevelApi = false;
+  }
+  return macWindowLevelApi;
+}
+
+function setWindowBelowNormal(win, enabled, options = {}) {
+  if ((options.platform || process.platform) !== 'darwin') return false;
+  if (!win || win.isDestroyed?.()) return false;
+  const api = options.api || loadMacWindowLevelApi();
+  if (!api) return false;
+  try {
+    return api.setLevel(
+      nativeHandleValue(win),
+      enabled ? NS_WINDOW_LEVEL_BELOW_NORMAL : NS_WINDOW_LEVEL_NORMAL
+    ) === true;
+  } catch {
+    return false;
+  }
+}
+
 module.exports = {
   NS_WINDOW_COLLECTION_BEHAVIOR_MOVE_TO_ACTIVE_SPACE,
+  NS_WINDOW_LEVEL_BELOW_NORMAL,
+  NS_WINDOW_LEVEL_NORMAL,
   createMacSpaceApi,
-  setMoveToActiveSpace
+  createMacWindowLevelApi,
+  setMoveToActiveSpace,
+  setWindowBelowNormal
 };

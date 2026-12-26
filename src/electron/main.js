@@ -412,7 +412,7 @@ const { rasterizeMask } = require('./edgeDock/mask');
 const { applyVibrancyMask } = require('./edgeDock/macVibrancyMask');
 const { performMacHaptic } = require('./edgeDock/macHaptics');
 const { primaryButtonDown } = require('./edgeDock/pointerButtons');
-const { setMoveToActiveSpace } = require('./macosSpaceBehavior');
+const { setMoveToActiveSpace, setWindowBelowNormal } = require('./macosSpaceBehavior');
 const {
   WINDOWS_BACKDROP_ACCENT,
   normalizeWindowsBackdropMode
@@ -3077,6 +3077,10 @@ function applyWindowSettings() {
   }
   const behavior = describeWindowBehavior(settings);
   mainWindow.setAlwaysOnTop(behavior.alwaysOnTop, behavior.alwaysOnTop ? floatingAlwaysOnTopLevel() : 'normal');
+  // Electron only sets NSWindow level >= normal; lower desktop-pinned widgets below normal apps on macOS.
+  if (!behavior.alwaysOnTop) {
+    setWindowBelowNormal(mainWindow, behavior.mode === 'desktop');
+  }
   if (typeof mainWindow.setMovable === 'function') mainWindow.setMovable(behavior.draggable);
   if (typeof mainWindow.setResizable === 'function') mainWindow.setResizable(behavior.resizable);
   if (typeof mainWindow.setIgnoreMouseEvents === 'function') {
@@ -5874,6 +5878,9 @@ function enterTrayMode() {
   applyWindowSettings();
   applyMacActivationPolicy();
   if (mainWindow && !mainWindow.isDestroyed()) {
+    if (process.platform === 'darwin' && typeof mainWindow.setWindowButtonVisibility === 'function') {
+      mainWindow.setWindowButtonVisibility(false);
+    }
     if (typeof mainWindow.setSkipTaskbar === 'function') mainWindow.setSkipTaskbar(true);
     // settings.trayMode is already true here, so this unmaximize is ignored by
     // the native handler and settings.windowMaximized keeps describing the
@@ -5888,6 +5895,9 @@ function enterTrayMode() {
 function exitTrayMode() {
   applyMacActivationPolicy({ mainWindowVisible: true });
   if (mainWindow && !mainWindow.isDestroyed()) {
+    if (process.platform === 'darwin' && !mainWindowChrome?.collapsedFloatingBubble && typeof mainWindow.setWindowButtonVisibility === 'function') {
+      mainWindow.setWindowButtonVisibility(true);
+    }
     // Not an unconditional false: leaving tray-only mode with hideAppIcon still
     // on keeps the widget off the taskbar. applyWindowSettings() below would
     // correct it either way, but only after a visible flash of the entry.
@@ -6841,7 +6851,7 @@ function createWindow(boundsOverride, options = {}) {
     height: bounds.height,
     ...(typeof bounds.x === 'number' ? { x: bounds.x, y: bounds.y } : {}),
     ...(collapsedFloatingBubble ? collapsedSizeLimits : WINDOW_LIMITS),
-    ...(process.platform === 'darwin' && !collapsedFloatingBubble && !settings?.trayMode
+    ...(process.platform === 'darwin' && !collapsedFloatingBubble
       ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 20 } }
       : { frame: false }),
     transparent: !(process.platform === 'win32' && glass),
@@ -6866,6 +6876,9 @@ function createWindow(boundsOverride, options = {}) {
   });
   mainWindow = win;
   mainWindowChrome = { collapsedFloatingBubble };
+  if (process.platform === 'darwin' && !collapsedFloatingBubble && typeof win.setWindowButtonVisibility === 'function') {
+    win.setWindowButtonVisibility(!settings?.trayMode);
+  }
   applyMacSpaceBehavior();
   applyWindowsChrome(win, { round: true });
   let windowsAccentFallback = false;

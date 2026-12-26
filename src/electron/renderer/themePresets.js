@@ -69,6 +69,12 @@
   const LIGHT_RED_RGB = '220, 38, 38';
   const LIGHT_PURPLE = '#6d48b8';
   const LIGHT_PURPLE_RGB = '109, 72, 184';
+  const LIGHT_ELEV_CARD = 'inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 8px 20px -12px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.06)';
+  const LIGHT_ELEV_CARD_HOVER = 'inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 12px 26px -12px rgba(15, 23, 42, 0.24), 0 4px 10px rgba(15, 23, 42, 0.08)';
+  const LIGHT_ELEV_WELL = 'inset 0 2px 5px rgba(15, 23, 42, 0.08), inset 0 0 0 1px rgba(15, 23, 42, 0.05)';
+  const LIGHT_ELEV_BUTTON = 'inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 2px 6px -2px rgba(15, 23, 42, 0.12)';
+  const LIGHT_ELEV_BAR = 'inset 0 1px 2px rgba(15, 23, 42, 0.12)';
+  const LIGHT_SURFACE_SHEEN = 'linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, transparent 45%, rgba(15, 23, 42, 0.025) 100%)';
 
   // Vendors shown in the vendor-colour list and their labels, from the vendor
   // presentation table (tracked clients first). Vendors not listed here but
@@ -189,6 +195,12 @@
     entries.push({ name: '--red-rgb', value: light ? LIGHT_RED_RGB : null });
     entries.push({ name: '--purple', value: light ? LIGHT_PURPLE : null });
     entries.push({ name: '--purple-rgb', value: light ? LIGHT_PURPLE_RGB : null });
+    entries.push({ name: '--elev-card', value: light ? LIGHT_ELEV_CARD : null });
+    entries.push({ name: '--elev-card-hover', value: light ? LIGHT_ELEV_CARD_HOVER : null });
+    entries.push({ name: '--elev-well', value: light ? LIGHT_ELEV_WELL : null });
+    entries.push({ name: '--elev-button', value: light ? LIGHT_ELEV_BUTTON : null });
+    entries.push({ name: '--elev-bar', value: light ? LIGHT_ELEV_BAR : null });
+    entries.push({ name: '--surface-sheen', value: light ? LIGHT_SURFACE_SHEEN : null });
     entries.push({ name: 'color-scheme', value: light ? 'light' : null });
     return entries;
   }

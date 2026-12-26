@@ -948,7 +948,7 @@ function settingsSectionSummary(section) {
     return viewsSummary();
   }
   if (section === 'window') {
-    const behavior = WINDOW_BEHAVIOR_VALUES.includes(state.settings.windowBehavior) ? state.settings.windowBehavior : 'floating';
+    const behavior = WINDOW_BEHAVIOR_VALUES.includes(state.settings.windowBehavior) ? state.settings.windowBehavior : 'normal';
     return t(`settings.windowBehavior.${behavior}`);
   }
   if (section === 'appearance') {
@@ -7738,7 +7738,7 @@ function currentWindowBehavior(source = state.settings) {
 
 function nextWindowBehavior(mode) {
   const index = WINDOW_BEHAVIOR_VALUES.indexOf(mode);
-  return WINDOW_BEHAVIOR_VALUES[(index + 1) % WINDOW_BEHAVIOR_VALUES.length] || 'floating';
+  return WINDOW_BEHAVIOR_VALUES[(index + 1) % WINDOW_BEHAVIOR_VALUES.length] || 'normal';
 }
 
 function syncWindowBehaviorControls() {
