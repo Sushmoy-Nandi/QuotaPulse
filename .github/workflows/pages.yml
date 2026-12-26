@@ -5,6 +5,7 @@ on:
     branches: ['main']
     paths:
       - 'docs/index.html'
+      - 'docs/presentation.html'
       - 'docs/assets/**'
       - 'docs/screenshots/**'
       - '.github/workflows/pages.yml'
@@ -29,6 +30,7 @@ jobs:
         run: |
           mkdir -p _pages/assets _pages/screenshots
           cp docs/index.html _pages/index.html
+          cp docs/presentation.html _pages/presentation.html
           cp -r docs/assets/* _pages/assets/
           cp -r docs/screenshots/* _pages/screenshots/
           touch _pages/.nojekyll
